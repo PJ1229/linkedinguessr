@@ -30,13 +30,20 @@ test("invite graph degrees", () => {
   assert.equal(degreesFrom(adj, "z").get("a"), undefined);
 });
 
-test("sign-up validation rejects company names and bad input", () => {
+test("sign-up validation: real org names allowed, links and bad input rejected", () => {
   const ok = { displayName: "Maya R.", clues: [{ title: "Line Cook", orgType: "restaurant", years: 2 }, { title: "Analyst", orgType: "big tech", years: 1 }, { title: "Data Scientist", orgType: "tech startup", years: 2 }], field: "Engineering & Tech", bio: "Hi", tags: ["food"], consent: true };
   assert.ok(validateProfileInput(ok).value);
   assert.ok(validateProfileInput({ ...ok, consent: false }).errors);
   assert.ok(validateProfileInput({ ...ok, displayName: "Maya Rodriguez" }).errors);
-  assert.ok(validateProfileInput({ ...ok, clues: [...ok.clues.slice(0, 2), { title: "Engineer at Google", orgType: "big tech", years: 1 }] }).errors);
-  assert.ok(validateProfileInput({ ...ok, clues: [...ok.clues.slice(0, 2), { title: "Engineer", orgType: "Google", years: 1 }] }).errors);
+  // the real organization name travels with the clue; orgType stays a category from the list
+  const withOrg = o => ({ ...ok, clues: [...ok.clues.slice(0, 2), { title: "Staff Writer", org: o, orgType: "magazine", years: 1 }] });
+  assert.equal(validateProfileInput(withOrg("The Michigan Daily")).value.clues[2].org, "The Michigan Daily");
+  assert.equal(validateProfileInput(withOrg("r/cfb | @RedditCFB")).value.clues[2].org, "r/cfb | @RedditCFB");
+  assert.equal(validateProfileInput(withOrg("")).value.clues[2].org, undefined);
+  assert.ok(validateProfileInput(withOrg("Google")).value);
+  assert.ok(validateProfileInput(withOrg("see https://spam.example")).errors);
+  assert.ok(validateProfileInput(withOrg("x".repeat(121))).errors);
+  assert.ok(validateProfileInput({ ...ok, clues: [...ok.clues.slice(0, 2), { title: "Engineer", orgType: "Google", years: 1 }] }).errors); // category must come from the list
   assert.ok(validateProfileInput({ ...ok, linkedinUrl: "https://evil.example/in/x" }).errors);
   assert.ok(validateProfileInput({ ...ok, linkedinUrl: "https://www.linkedin.com/in/maya-r" }).value);
   assert.ok(validateProfileInput({ ...ok, bio: "x".repeat(400) }).errors);
@@ -70,10 +77,11 @@ test("name matching is forgiving but not careless", () => {
   assert.equal(norm("José  Ríos"), "jose rios");
 });
 
-test("autocomplete suggests display names only, never full names", () => {
-  const out = suggest("mit", people);
-  assert.deepEqual(out, ["Mitch C."]);
-  assert.ok(!JSON.stringify(suggest("alex", people)).includes("Moreau"));
+test("autocomplete suggests full names (display name when there is none)", () => {
+  assert.deepEqual(suggest("mit", people), ["Mitchell Cole"]);
+  assert.deepEqual(suggest("mitch c", people), ["Mitchell Cole"]);
+  assert.deepEqual(suggest("alex", people).sort(), ["Alex Tran", "Alexander Moreau"]);
+  assert.deepEqual(suggest("dev", [{ id: "g", displayName: "Devon A.", fullName: null }]), ["Devon A."]);
   assert.deepEqual(suggest("zz", people), []);
 });
 
@@ -99,8 +107,10 @@ test("rounds reveal clues in order, hide the name, and score by clues used", () 
   assert.equal(r.total, 6); assert.equal(r.revealed, 1);
   const pub = publicRound(r, p, { index: 1, total: 5, score: 0 });
   assert.equal(pub.steps.length, 1);
-  assert.ok(!JSON.stringify(pub).includes("Mitchell") && !JSON.stringify(pub).includes("Cole"));
+  assert.ok(!JSON.stringify({ ...pub, options: [] }).includes("Mitchell") && !JSON.stringify({ ...pub, options: [] }).includes("Cole"));
   assert.equal(pub.options.length, 4);
+  assert.ok(pub.options.every(o => o.label.includes(" ") && !/\.$/.test(o.label)), "choices show full names, not 'Mitch C.'");
+  assert.ok(pub.options.some(o => o.label === "Mitchell Cole"));
   // wrong guess unlocks the next clue and costs points
   assert.equal(applyGuess(r, p, { mode: "typed", text: "Priya B" }, counts).status, "wrong");
   assert.equal(r.revealed, 2);
@@ -117,4 +127,23 @@ test("rounds reveal clues in order, hide the name, and score by clues used", () 
   let last;
   for (let i = 0; i < 6; i++) last = applyGuess(r, p, { mode: "typed", text: "Priya Brandt" }, counts);
   assert.equal(last.status, "failed"); assert.equal(r.result.points, 0); assert.ok(r.done);
+});
+
+test("clues carry the real organization name and category; the person's own name is masked inside it", () => {
+  const p = { id: "z", displayName: "Belva F.", fullName: "Belva Fianko", field: "Wildcards", tags: [], bio: "",
+    clues: [{ order: 1, title: "Nail Artist", org: "Miss Belva's Nails", orgType: "self-employed", years: 2 },
+      { order: 2, title: "Staff Writer", org: "The Michigan Daily", orgType: "newsroom", years: 1 },
+      { order: 3, title: "Intern", orgType: "magazine", years: 1 }] };
+  const steps = buildSteps(p);
+  assert.equal(steps[1].org, "The Michigan Daily"); assert.equal("orgType" in steps[1], false); // no category subtitle
+  assert.equal(steps[0].org, "Miss ▇▇▇'s Nails");   // a name inside an org name never leaks the answer
+  assert.equal("org" in steps[2], false);           // no org captured: category only, nothing invented
+});
+
+test("descriptions are verbatim, scrubbed of contact details and the person's own name", () => {
+  const p = { id: "z", displayName: "Belva F.", fullName: "Belva Fianko", field: null, tags: [], bio: "",
+    clues: [{ order: 1, title: "Intern", org: "Acme", desc: "Reach me at belva@example.com or (734) 555-0123.\nBelva built the roster tool.", years: 1 }] };
+  const d = buildSteps(p)[0].desc;
+  assert.ok(!d.includes("@") && !/555/.test(d) && !/Belva/i.test(d));
+  assert.ok(d.includes("built the roster tool"));
 });

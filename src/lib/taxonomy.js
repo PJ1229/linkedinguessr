@@ -1,5 +1,5 @@
 // Shared vocabulary for clues, sign-ups and the seed validator.
-// orgType is always a category, never a company name.
+// orgType is the category label; the real organization name travels separately as clue.org.
 
 export const ORG_TYPES = [
   // tech & engineering

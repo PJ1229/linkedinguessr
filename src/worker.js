@@ -6,17 +6,18 @@ import { makeRound, publicRound, applyGuess, buildSteps, shuffle, seeded, ROUNDS
 import { suggest, firstNameCounts } from "./lib/names.js";
 import { buildAdjacency, degreesFrom } from "./lib/graph.js";
 import { MAX_POINTS, CHOICE_CAP } from "./lib/scoring.js";
+import { linkedinEnabled, linkedinStart, linkedinCallback, authMe, authLogout, authJoin, authLink, sessionProfile, recordDaily, deleteAccountFor } from "./auth.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
-const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
-const err = (status, message, extra) => json({ error: message, ...(extra || {}) }, status);
+export const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
+export const err = (status, message, extra) => json({ error: message, ...(extra || {}) }, status);
 
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
   "x-frame-options": "DENY",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
-  "content-security-policy": "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  "content-security-policy": "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://media.licdn.com; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 };
 
 function withSecurity(res) {
@@ -35,7 +36,7 @@ export async function sha256(s) {
 // Only fixtures in local dev; never in production.
 const visibleSources = env => (env.ENVIRONMENT === "dev" ? ["seed", "signup", "fixture"] : ["seed", "signup"]);
 
-function rowToProfile(r) {
+export function rowToProfile(r) {
   return {
     id: r.id, source: r.source, displayName: r.display_name, fullName: r.full_name, linkedinUrl: r.linkedin_url,
     clues: JSON.parse(r.clues), bio: r.bio, tags: JSON.parse(r.tags || "[]"), field: r.field, currentRole: r.current_role,
@@ -44,7 +45,7 @@ function rowToProfile(r) {
   };
 }
 
-async function rateLimit(env, key, limit, windowSec) {
+export async function rateLimit(env, key, limit, windowSec) {
   const now = Math.floor(Date.now() / 1000);
   const row = await env.DB.prepare("SELECT n, reset_at FROM rate_limits WHERE k = ?").bind(key).first();
   if (!row || row.reset_at <= now) {
@@ -56,7 +57,7 @@ async function rateLimit(env, key, limit, windowSec) {
   return true;
 }
 
-async function clientKey(request, env) {
+export async function clientKey(request, env) {
   const ip = request.headers.get("cf-connecting-ip") || "local";
   return (await sha256(`${env.RATE_SALT || "lg"}:${ip}`)).slice(0, 24);
 }
@@ -74,13 +75,16 @@ async function verifyTurnstile(env, token, request) {
   return !!d.success;
 }
 
-async function readJson(request, max = 16_000) {
+export async function readJson(request, max = 16_000) {
   const text = await request.text();
   if (text.length > max) throw Object.assign(new Error("Request too large"), { status: 413 });
   try { return text ? JSON.parse(text) : {}; } catch { throw Object.assign(new Error("Invalid JSON"), { status: 400 }); }
 }
 
 async function currentPlayer(request, env) {
+  // A LinkedIn session (cookie) wins; otherwise a guest's private edit token (Bearer).
+  const sp = await sessionProfile(request, env);
+  if (sp) return sp;
   const auth = request.headers.get("authorization") || "";
   const m = auth.match(/^Bearer ([A-Za-z0-9_-]{20,64})$/);
   if (!m) return null;
@@ -112,7 +116,7 @@ export async function degreesForPlayer(env, playerId) {
 }
 
 const DAILY_START = Date.UTC(2026, 11, 2); // Daily #1 = Dec 2, 2026
-function detroitDay(now = new Date()) {
+export function detroitDay(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Detroit", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 function dailyNumber(day) { const [y, m, d] = day.split("-").map(Number); return Math.round((Date.UTC(y, m - 1, d) - DAILY_START) / 86400000) + 1; }
@@ -162,7 +166,7 @@ async function gameView(env, g) {
   const r = s.rounds[s.current];
   const p = await profileById(env, r.profileId);
   if (!p || p.status === "removed") return { gameId: g.id, finished: false, loggedIn: s.loggedIn, mode: s.mode, round: { index: s.current + 1, total: s.rounds.length, missing: true, score: s.score } };
-  const view = { gameId: g.id, finished: false, loggedIn: s.loggedIn, mode: s.mode, daily: s.daily || null, round: publicRound(r, p, { index: s.current + 1, total: s.rounds.length, score: s.score }) };
+  const view = { gameId: g.id, finished: false, loggedIn: s.loggedIn, mode: s.mode, daily: s.daily || null, deck: s.deck || null, round: publicRound(r, p, { index: s.current + 1, total: s.rounds.length, score: s.score }) };
   if (r.done) view.reveal = revealPayload(p, r, await statsFor(env, p.id));
   return view;
 }
@@ -183,6 +187,8 @@ async function summary(env, g) {
     await env.DB.prepare("INSERT OR IGNORE INTO daily_results (day, game_id, score) VALUES (?, ?, ?)").bind(day, g.id, s.score).run();
     const t = await env.DB.prepare("SELECT count(*) n, sum(CASE WHEN score < ? THEN 1 ELSE 0 END) below FROM daily_results WHERE day = ?").bind(s.score, day).first();
     out.daily = { day, number: s.daily.number, players: t.n, beatPct: t.n > 1 ? Math.round(((t.below || 0) / (t.n - 1)) * 100) : null };
+    const st = await recordDaily(env, g.player_id, day);
+    if (st) out.daily.streak = st;
   }
   if (s.challenge) out.challenge = { code: s.challenge, creatorScore: s.challengeScore };
   if (s.challengeCode) out.challengeCode = s.challengeCode;
@@ -197,6 +203,7 @@ async function getConfig(env) {
     turnstileSiteKey: env.TURNSTILE_SITE_KEY || null,
     playableCount: count, roundsPerGame: ROUNDS_PER_GAME, maxPoints: MAX_POINTS, choiceCap: CHOICE_CAP,
     orgTypes: ORG_TYPES, fields: FIELDS, suggestedTags: SUGGESTED_TAGS, limits: LIMITS,
+    linkedinLogin: linkedinEnabled(env),
     day: detroitDay(), dailyNumber: dailyNumber(detroitDay())
   });
 }
@@ -236,6 +243,13 @@ async function startGame(request, env) {
     picks = JSON.parse(ch.ids).map(id => byId.get(id)).filter(Boolean);
     if (!picks.length) return err(410, "Nobody from that challenge is in the game anymore.");
     state.mode = "challenge"; state.challenge = ch.code; state.challengeScore = ch.creator_score;
+  } else if (player) {
+    // Signed-in players: their invite circle first (1st, 2nd, 3rd degree), then the public pool fills the rest.
+    const degrees = await degreesForPlayer(env, player.id);
+    const circle = shuffle(all.filter(p => degrees.get(p.id) >= 1));
+    const rest = shuffle(all.filter(p => !(degrees.get(p.id) >= 1)));
+    picks = [...circle, ...rest].slice(0, ROUNDS_PER_GAME);
+    state.deck = { circle: Math.min(circle.length, ROUNDS_PER_GAME), public: picks.length - Math.min(circle.length, ROUNDS_PER_GAME) };
   } else {
     picks = shuffle(all).slice(0, ROUNDS_PER_GAME);
   }
@@ -379,6 +393,7 @@ async function me(request, env) {
   }
   if (request.method === "PUT") {
     if (!(await rateLimit(env, `edit:${await clientKey(request, env)}`, 30, 3600))) return err(429, "Too many edits. Try again later.");
+    if (player.status === "hidden") return err(409, "Add your career steps and join the game first.");
     const body = await readJson(request);
     const res = validateProfileInput({ ...body, consent: true });
     if (res.errors) return err(400, "Check your profile", { errors: res.errors });
@@ -391,9 +406,10 @@ async function me(request, env) {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM profiles WHERE id = ?").bind(player.id),
       env.DB.prepare("DELETE FROM profile_stats WHERE profile_id = ?").bind(player.id),
-      env.DB.prepare("UPDATE games SET player_id = NULL WHERE player_id = ?").bind(player.id)
+      env.DB.prepare("UPDATE games SET player_id = NULL WHERE player_id = ?").bind(player.id),
+      ...(await deleteAccountFor(env, player.id))
     ]);
-    return json({ ok: true, deleted: player.id });
+    return json({ ok: true, deleted: player.id }, 200, { "set-cookie": "lg_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax" });
   }
   return err(405, "Method not allowed");
 }
@@ -431,6 +447,12 @@ export async function handleApi(request, env, url) {
     if ((action === "view") !== (m === "GET")) return err(405, "Method not allowed");
     return gameAction(request, env, mm[1], action);
   }
+  if (path === "/api/auth/linkedin/start" && m === "GET") return linkedinStart(request, env, url);
+  if (path === "/api/auth/linkedin/callback" && m === "GET") return linkedinCallback(request, env, url);
+  if (path === "/api/auth/me" && m === "GET") return authMe(request, env);
+  if (path === "/api/auth/logout" && m === "POST") return authLogout(request, env);
+  if (path === "/api/auth/join" && m === "POST") return authJoin(request, env);
+  if (path === "/api/auth/link" && m === "POST") return authLink(request, env);
   if (path === "/api/signup" && m === "POST") return signup(request, env);
   if (path === "/api/me") return me(request, env);
   if (path === "/api/removal-requests" && m === "POST") return removalRequest(request, env);

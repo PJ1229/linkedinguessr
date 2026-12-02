@@ -1,4 +1,4 @@
-import { maskNames, matchName } from "./names.js";
+import { maskNames, matchName, scrubPersonal } from "./names.js";
 import { potentialPoints, roundScore, nicheMultiplier, nicheLabel, ROUNDS_PER_GAME } from "./scoring.js";
 
 export function shuffle(arr, rnd = Math.random) {
@@ -17,7 +17,7 @@ export function seeded(str) {
 
 // Every clue a player can unlock, in order: career steps (earliest first), then field, tags, bio last.
 export function buildSteps(p) {
-  const steps = p.clues.map(c => ({ kind: "clue", order: c.order, title: maskNames(c.title, p), orgType: c.orgType, years: c.years }));
+  const steps = p.clues.map(c => ({ kind: "clue", order: c.order, title: maskNames(c.title, p), ...(c.org ? { org: maskNames(c.org, p, { glued: true }) } : {}), ...(c.desc ? { desc: maskNames(scrubPersonal(c.desc), p) } : {}), years: c.years }));
   if (p.field) steps.push({ kind: "field", value: p.field });
   if (p.tags?.length) steps.push({ kind: "tags", value: p.tags.slice(0, 8) });
   if (p.bio) steps.push({ kind: "bio", value: maskNames(p.bio, p) });
@@ -28,7 +28,7 @@ export function buildSteps(p) {
 export function makeRound(p, { pool = [], rnd = Math.random, degree = null, loggedIn = false } = {}) {
   const total = buildSteps(p).length;
   const decoys = shuffle(pool.filter(o => o.id !== p.id && o.displayName !== p.displayName), rnd).slice(0, 3);
-  const options = shuffle([p, ...decoys], rnd).map((o, i) => ({ id: String(i), label: o.displayName, correct: o.id === p.id }));
+  const options = shuffle([p, ...decoys], rnd).map((o, i) => ({ id: String(i), label: o.fullName || o.displayName, correct: o.id === p.id }));
   const multiplier = nicheMultiplier(degree, loggedIn);
   return {
     profileId: p.id, total, revealed: 1, wrong: 0, options, eliminated: [],

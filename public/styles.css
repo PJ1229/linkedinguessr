@@ -194,7 +194,6 @@ canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: bloc
   .play { padding-top: 150px; }
   .prompt { position: relative; }
   .step { grid-template-columns: 1fr 74px 36px; }
-  .step select { grid-column: 1 / span 3; grid-row: 2; }
   .who { flex-wrap: wrap; }
   .who .links { margin-left: 0; width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
   .chip { white-space: nowrap; }
@@ -240,3 +239,42 @@ canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: bloc
   .prompt .kicker { padding-right: 150px; font-size: 12px; }
   .play { padding-bottom: calc(300px + var(--safe-b)); }
 }
+
+/* LinkedIn sign-in */
+.chip.signin { background: #0a66c2; color: #fff; padding: 7px 14px 7px 8px; }
+.chip.signin:not(:has(img)) { padding-left: 14px; }
+.chip.signin img { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
+.btn.li-btn { display: flex; justify-content: center; background: #0a66c2; color: #fff; width: 100%; text-decoration: none; }
+.or { display: flex; align-items: center; gap: 12px; margin: 16px 0 6px; color: #6e6e73; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: #e5e5ea; }
+.or span { white-space: nowrap; }
+.acct { display: flex; align-items: center; gap: 14px; margin: 10px 0 8px; }
+.acct b { display: block; font-size: 18px; }
+.acct small { color: #6e6e73; }
+.acavatar { width: 56px; height: 56px; border-radius: 50%; background: #0a66c2; color: #fff; display: grid; place-items: center; font-weight: 700; overflow: hidden; flex: none; }
+.acavatar img { width: 100%; height: 100%; object-fit: cover; }
+.promo { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px 16px; border-radius: 14px; background: #eef5fc; color: #1d1d1f; font-size: 14px; margin: 14px 0; }
+.promo .btn { text-decoration: none; }
+.sub.tiny, .tiny { font-size: 12px; color: #6e6e73; }
+.soft { color: var(--ink-2); font-size: 14px; max-width: 440px; margin: 14px auto 0; text-align: center; }
+.soft a { color: #fff; font-weight: 700; }
+
+/* step form: title + years on the first row, org name + category on the second */
+.step .t { grid-column: 1 / span 2; grid-row: 1; }
+.step .y { grid-column: 3; grid-row: 1; }
+.step .rm { grid-column: 4; grid-row: 1; }
+.step .og { grid-column: 1; grid-row: 2; }
+.step .og { grid-column: 1 / span 4; }
+@media (max-width: 640px) {
+  .step .t { grid-column: 1; }
+  .step .y { grid-column: 2; } .step .rm { grid-column: 3; }
+  .step .og { grid-column: 1 / span 3; grid-row: 2; }
+}
+/* clues */
+.clue p.org { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.clue p.org b { color: var(--card-ink); font-weight: 650; }
+.clue p.org .cat { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: #8e8e93; }
+
+.clue .desc { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--card-ink-2); white-space: pre-line; }
+.clue .desc .more { background: none; border: 0; padding: 0; color: #0a66c2; font-weight: 600; font-size: 13px; cursor: pointer; }
+.clue p.org { margin-top: 2px; }

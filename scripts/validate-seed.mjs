@@ -4,7 +4,6 @@
 // Default path: /workspace/linkedinguessr-data/connections.json (outside the repo; real data never goes in git).
 import { readFileSync, existsSync } from "node:fs";
 import { validateSeedRecord } from "../src/lib/profile.js";
-import { findCompanyNames } from "../src/lib/companies.js";
 
 const args = process.argv.slice(2);
 const fixtures = args.includes("--fixtures");
@@ -27,7 +26,7 @@ data.forEach((rec, i) => {
   if (!fixtures && !rec.linkedinUrl) r.warnings.push("no linkedinUrl (reveal will show the name only)");
   if (ids.has(rec.id)) r.errors.push("duplicate id"); ids.add(rec.id);
   if (rec.linkedinUrl) { if (urls.has(rec.linkedinUrl)) r.errors.push("duplicate linkedinUrl"); urls.add(rec.linkedinUrl); }
-  for (const c of rec.clues || []) { const hits = findCompanyNames(c.orgType); if (hits.length) r.errors.push(`orgType names a company: ${hits.join(", ")}`); }
+  for (const c of rec.clues || []) { if (c.org && /(https?:\/\/|www\.)/i.test(c.org)) r.errors.push(`org contains a link: ${c.org}`); }
   r.errors.forEach(e => errors.push(`${where}: ${e}`));
   r.warnings.forEach(w => warnings.push(`${where}: ${w}`));
   const v = r.value || rec;
@@ -47,7 +46,7 @@ ${table(mix.seniority)}
 Pivots: ${pct(mix.pivots)}
 Clue counts:
 ${table(mix.clueCounts)}
-Company-name check: ${errors.some(e => /company/.test(e)) ? "FAILED" : "passed (no known company names in orgType or titles)"}
+Organization names: real names are shown in clues; orgType stays a category
 Warnings: ${warnings.length}${warnings.length ? "\n  " + warnings.slice(0, 40).join("\n  ") + (warnings.length > 40 ? `\n  …and ${warnings.length - 40} more` : "") : ""}
 Errors: ${errors.length}${errors.length ? "\n  " + errors.join("\n  ") : ""}`;
 console.log(args.includes("--json") ? JSON.stringify({ n, mix, errors, warnings }, null, 2) : report);

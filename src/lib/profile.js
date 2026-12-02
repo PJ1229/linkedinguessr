@@ -1,17 +1,20 @@
 import { ORG_TYPES, FIELDS, SENIORITY, fieldFromTags } from "./taxonomy.js";
 import { findCompanyNames } from "./companies.js";
 
-export const LIMITS = { name: 40, title: 80, bio: 280, tag: 24, tags: 8, minClues: 3, maxClues: 6, maxYears: 50, url: 200 };
+export const LIMITS = { name: 40, title: 150, org: 120, desc: 1000, bio: 280, tag: 24, tags: 8, minClues: 3, maxClues: 6, maxYears: 50, url: 200 };
 const ORG_SET = new Set(ORG_TYPES.map(o => o.toLowerCase()));
 const LINKEDIN_RE = /^https:\/\/(www\.)?linkedin\.com\/in\/[A-Za-z0-9\-_%]{3,100}\/?$/;
 const NAME_RE = /^[\p{L}][\p{L}'\- ]{0,30} [\p{L}]\.$/u; // "Maya R."
+const LINKISH = /(https?:\/\/|www\.|\.com\b|\.net\b|\.org\b)/i; // organization names may contain handles like "r/cfb | @RedditCFB", never links
 const URLISH = /(https?:\/\/|www\.|\.com\b|@[a-z0-9_]{3,})/i;
 
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max + 1);
 
+const cleanDesc = (s, max) => String(s ?? "").replace(/\r/g, "").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").split("\n").map(l => l.replace(/[ \t]+/g, " ").trim()).filter(Boolean).join("\n").slice(0, max + 1);
+
 // Validate a sign-up or edit. Returns { value } or { errors }.
 // strictOrg: sign-ups must pick an orgType from the list.
-export function validateProfileInput(input, { strictOrg = true, requireConsent = true, strictName = true, requireField = true } = {}) {
+export function validateProfileInput(input, { verbatim = false, strictOrg = true, requireConsent = true, strictName = true, requireField = true } = {}) {
   const errors = [];
   const displayName = clean(input.displayName, LIMITS.name);
   if (strictName ? !NAME_RE.test(displayName) : !/^[\p{L}][\p{L}'.\- ]{1,39}$/u.test(displayName)) errors.push("displayName must be a first name and last initial, like “Maya R.”");
@@ -25,12 +28,18 @@ export function validateProfileInput(input, { strictOrg = true, requireConsent =
     const years = Number(c?.years);
     if (!title) errors.push(`Step ${i + 1}: add a title`);
     if (title.length > LIMITS.title) errors.push(`Step ${i + 1}: title is too long`);
-    if (URLISH.test(title)) errors.push(`Step ${i + 1}: no links or handles in titles`);
-    if (findCompanyNames(title).length) errors.push(`Step ${i + 1}: leave company names out of the title`);
-    if (strictOrg ? !ORG_SET.has(orgType.toLowerCase()) : !orgType) errors.push(`Step ${i + 1}: pick an organization type`);
-    if (findCompanyNames(orgType).length) errors.push(`Step ${i + 1}: organization type must be a category, not a company`);
+    if (!verbatim && URLISH.test(title)) errors.push(`Step ${i + 1}: no links or handles in titles`);
+    // orgType is hidden metadata now (the card shows the real name); default it, but never accept junk from the list.
+    if (orgType && strictOrg && !ORG_SET.has(orgType.toLowerCase())) errors.push(`Step ${i + 1}: unknown organization type`);
+    // The real organization name (company, publication, school, team) is shown with the clue; orgType stays the category.
+    const org = clean(c?.org, LIMITS.org);
+    if (org.length > LIMITS.org) errors.push(`Step ${i + 1}: organization name is too long`);
+    if (!verbatim && LINKISH.test(org)) errors.push(`Step ${i + 1}: no links in organization names`);
+    const desc = cleanDesc(c?.desc, LIMITS.desc);
+    if (desc.length > LIMITS.desc) errors.push(`Step ${i + 1}: description is too long`);
+    if (!verbatim && LINKISH.test(desc)) errors.push(`Step ${i + 1}: no links in descriptions`);
     if (!Number.isFinite(years) || years < 0 || years > LIMITS.maxYears) errors.push(`Step ${i + 1}: years must be 0–${LIMITS.maxYears}`);
-    return { order: i + 1, title, orgType, years: Math.round(years * 2) / 2 };
+    return { order: i + 1, title, ...(org ? { org } : {}), ...(desc ? { desc } : {}), orgType: orgType || "other", years: Math.round(years * 2) / 2 };
   });
 
   const bio = clean(input.bio, LIMITS.bio);
@@ -62,12 +71,12 @@ export function validateProfileInput(input, { strictOrg = true, requireConsent =
 }
 
 // Seed records come from PJ's consented connections file.
-// Same shape plus id; orgType outside the list is a warning (reviewed by hand), never a company.
+// Same shape plus id; orgType outside the list is a warning (reviewed by hand). Clues carry the real organization name in org.
 export function validateSeedRecord(rec) {
   const errors = [];
   const warnings = [];
   if (!/^[a-z]{1,6}-\d{1,6}$/.test(String(rec.id || ""))) errors.push("id must look like fx-001");
-  const res = validateProfileInput(rec, { strictOrg: false, requireConsent: false, strictName: false, requireField: false });
+  const res = validateProfileInput(rec, { verbatim: true, strictOrg: false, requireConsent: false, strictName: false, requireField: false });
   if (res.value && !res.value.field) warnings.push("no field (add field or a field tag); field rounds will skip this profile");
   const fullName = clean(rec.fullName, 80) || null;
   if (fullName && !/^[\p{L}][\p{L}'.\- ]{1,79}$/u.test(fullName)) errors.push("fullName has unexpected characters");
