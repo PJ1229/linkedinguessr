@@ -1,5 +1,6 @@
 // LinkedInGuessr API: Cloudflare Pages advanced-mode worker (_worker.js) with a D1 binding named DB.
 // Everything outside /api/* is a static asset served by env.ASSETS.
+import { scraperEnabled } from "./lib/scraper.js";
 import { validateProfileInput, LIMITS } from "./lib/profile.js";
 import { ORG_TYPES, FIELDS, SUGGESTED_TAGS } from "./lib/taxonomy.js";
 import { buildClueStats, makeRound, publicRound, applyGuess, buildSteps, shuffle, seeded, ROUNDS_PER_GAME } from "./lib/game.js";
@@ -11,7 +12,7 @@ const UMICH = "university of michigan";
 import { popularity, isTech, composeDaily, dailyMultiplier, dailyLabel, fieldBucket, bucketLabel, BUCKETS } from "./lib/signal.js";
 import { buildAdjacency, degreesFrom } from "./lib/graph.js";
 import { MAX_POINTS, CHOICE_CAP } from "./lib/scoring.js";
-import { linkedinEnabled, linkedinStart, linkedinCallback, authMe, authLogout, authJoin, authEvent, authLink, sessionProfile, recordDaily, deleteAccountFor } from "./auth.js";
+import { linkedinEnabled, linkedinStart, linkedinCallback, authMe, authLogout, authJoin, authEvent, authLink, authMatch, authClaim, authLookup, claimedProfile, sessionProfile, recordDaily, deleteAccountFor } from "./auth.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 export const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
@@ -224,6 +225,7 @@ async function getConfig(env) {
     playableCount: count, roundsPerGame: ROUNDS_PER_GAME, maxPoints: MAX_POINTS, choiceCap: CHOICE_CAP,
     orgTypes: ORG_TYPES, fields: FIELDS, suggestedTags: SUGGESTED_TAGS, limits: LIMITS,
     linkedinLogin: linkedinEnabled(env),
+    scraperLookup: scraperEnabled(env),
     day: detroitDay(), dailyNumber: dailyNumber(detroitDay())
   });
 }
@@ -264,30 +266,33 @@ async function startGame(request, env) {
   let body = {};
   try { body = await readJson(request, 2000); } catch { body = {}; }
   const player = await currentPlayer(request, env);
+  // A tap-confirmed "that's me" claim stands in for an imported profile (read-only: it only drives For You and the personal daily).
+  const claimed = player && player.status === "active" && player.clues?.length ? null : await claimedProfile(request, env);
+  const me = claimed || player;
   const everyone = await activeProfiles(env);
-  const all = everyone.filter(p => !player || p.id !== player.id);
+  const all = everyone.filter(p => (!player || p.id !== player.id) && (!claimed || p.id !== claimed.id));
   if (!all.length) return json({ empty: true, message: "No profiles yet. Be the first to add yours." }, 200);
 
   const state = { rounds: [], current: 0, score: 0, finished: false, loggedIn: !!player, mode: "solo" };
   let picks, decoyPool = all, forYouWhy = null, bucketKeys = null;
   // One Daily: your school + field when we know them (signed in with a profile, or an old shared link names them), otherwise the global one.
   if (body.mode === "daily" && !body.club) {
-    const sch = body.school ? schoolKey(String(body.school).toLowerCase().slice(0, 80)) : player?.clues?.length ? schoolsOf(player)[0]?.key : null;
-    if (sch) body = { mode: "local", school: sch, field: body.field || (player?.clues?.length ? fieldBucket(player) : "tech") };
+    const sch = body.school ? schoolKey(String(body.school).toLowerCase().slice(0, 80)) : me?.clues?.length ? schoolsOf(me)[0]?.key : null;
+    if (sch) body = { mode: "local", school: sch, field: body.field || (me?.clues?.length ? fieldBucket(me) : "tech") };
   }
   if (body.mode === "foryou") {
     // For You: the five closest to the player's own profile (employer > club > school+field > field). Needs an imported, published profile.
-    if (!player || player.status !== "active" || !player.clues?.length) return json({ needProfile: true, signedIn: !!player }, 200);
+    if (!me || me.status !== "active" || !me.clues?.length) return json({ needProfile: true, signedIn: !!player }, 200);
     const club = body.club ? getClub(body.club) : null;
     let pool = all;
     if (club) { const m = all.filter(p => clubsOf(p).includes(club.key)); if (m.length >= ROUNDS_PER_GAME) pool = m; }
-    const ranked = rankForYou(player, pool);
+    const ranked = rankForYou(me, pool);
     const top = shuffle(ranked.filter(r => r.score > 0).slice(0, 14));
     const rest = shuffle(ranked.filter(r => r.score <= 0).slice(0, 20));
     const chosen = [...top, ...rest].slice(0, ROUNDS_PER_GAME).sort((a, b) => b.score - a.score);
     picks = chosen.map(c => c.p);
     forYouWhy = new Map(chosen.map(c => [c.p.id, c.why]));
-    bucketKeys = myOrgKeys(player);
+    bucketKeys = myOrgKeys(me);
     state.mode = "foryou"; state.forYou = { club: club?.key || null };
   } else if (body.mode === "daily") {
     const figures = await activeFigures(env);
@@ -315,13 +320,13 @@ async function startGame(request, env) {
     decoyPool = pool.length >= 8 ? pool : [...pool, ...all.filter(p => !pool.includes(p))];
   } else if (body.mode === "local") {
     let school = String(body.school || "").toLowerCase().slice(0, 80);
-    const mine = player ? schoolsOf(player) : [];
+    const mine = me ? schoolsOf(player) : [];
     if (!school && mine.length) school = mine[0].key;
     if (!school) school = UMICH; else school = schoolKey(school);
     // Same school AND same field: the player's own field when we know it, else what they picked, else tech.
     const wanted = String(body.field || "").toLowerCase();
-    const field = BUCKETS.some(b => b.key === wanted) ? wanted : player?.clues?.length ? fieldBucket(player) : "tech";
-    const { people, figures, fromSchool } = await localPool(env, school, player?.id);
+    const field = BUCKETS.some(b => b.key === wanted) ? wanted : me?.clues?.length ? fieldBucket(me) : "tech";
+    const { people, figures, fromSchool } = await localPool(env, school, me?.id);
     const label = (mine.find(x => x.key === school) || (await schoolsIndex(env)).find(x => x.key === school) || {}).label || (school === UMICH ? "University of Michigan" : school);
     const inField = [...people, ...fromSchool].filter(p => p.source === "public" || fieldBucket(p) === field);
     const rest = people.filter(p => !inField.includes(p));
@@ -597,6 +602,9 @@ export async function handleApi(request, env, url) {
   if (path === "/api/auth/join" && m === "POST") return authJoin(request, env);
   if (path === "/api/auth/event" && m === "POST") return authEvent(request, env);
   if (path === "/api/auth/link" && m === "POST") return authLink(request, env);
+  if (path === "/api/auth/match" && m === "GET") return authMatch(request, env);
+  if (path === "/api/auth/claim" && m === "POST") return authClaim(request, env);
+  if (path === "/api/auth/lookup" && m === "POST") return authLookup(request, env);
   if (path === "/api/signup" && m === "POST") return signup(request, env);
   if (path === "/api/me") return me(request, env);
   if (path === "/api/removal-requests" && m === "POST") return removalRequest(request, env);

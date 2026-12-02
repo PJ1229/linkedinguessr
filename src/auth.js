@@ -3,6 +3,8 @@
 // LinkedIn shares no connections or engagement data with this scope set, and none is requested.
 import { randomToken, sha256, rowToProfile, json, err, readJson, rateLimit, clientKey, degreesForPlayer, detroitDay } from "./worker.js";
 import { validateProfileInput } from "./lib/profile.js";
+import { findLinkMatch, sameName } from "./lib/automatch.js";
+import { scraperEnabled, parseProfileUrl, lookupProfile, scraperBudget, COST_PER_PROFILE_USD } from "./lib/scraper.js";
 
 // Local development and e2e tests can point at a fake LinkedIn (ENVIRONMENT=dev only; ignored everywhere else).
 const li = env => {
@@ -150,7 +152,7 @@ export async function authMe(request, env) {
   const day = detroitDay();
   return json({ account: {
     name: a.name, firstName: a.name.split(/\s+/)[0], picture: a.picture, profileStatus: p?.status || null,
-    inJoinedDeck: p?.status === "active", inviteCode: p?.invite_code || null, suggestedDisplayName: p?.display_name || "",
+    inJoinedDeck: p?.status === "active", claimed: !!a.claimed_profile_id, inviteCode: p?.invite_code || null, suggestedDisplayName: p?.display_name || "",
     streak: a.last_daily === day || a.last_daily === prevDay(day) ? a.streak : 0, bestStreak: a.best_streak, playedToday: a.last_daily === day
   } });
 }
@@ -189,7 +191,7 @@ export async function authEvent(request, env) {
   const a = await sessionAccount(request, env);
   if (!a) return err(401, "Sign in first.");
   const b = await readJson(request).catch(() => ({}));
-  const method = ["pdf", "paste", "hand"].includes(b?.method) ? b.method : null;
+  const method = ["pdf", "paste", "hand", "scrape"].includes(b?.method) ? b.method : null;
   if (b?.kind === "started") await env.DB.prepare("UPDATE accounts SET import_started_at = COALESCE(import_started_at, datetime('now')) WHERE id = ?").bind(a.id).run();
   else if (b?.kind === "imported") await env.DB.prepare("UPDATE accounts SET imported_at = COALESCE(imported_at, datetime('now')), import_method = COALESCE(?, import_method) WHERE id = ?").bind(method, a.id).run();
   else return err(400, "Unknown event");
@@ -219,6 +221,84 @@ export async function authLink(request, env) {
   stmts.push(env.DB.prepare("UPDATE profiles SET full_name = COALESCE(full_name, ?) WHERE id = ?").bind(safeFullName(a.name), g.id));
   await env.DB.batch(stmts);
   return json({ ok: true });
+}
+
+// ---- "Is this you?" auto-link ----
+// A confirmed claim is read-only: it feeds For You with that profile's career and keeps it out of the player's own deck.
+// It never changes accounts.profile_id, so a claim grants no edit or removal rights over someone else's profile.
+async function matchFor(env, a) {
+  const rows = (await env.DB.prepare("SELECT * FROM profiles WHERE status = 'active' AND id != ?").bind(a.profile_id || "").all()).results || [];
+  return findLinkMatch(a.name, rows.map(rowToProfile));
+}
+export async function claimedProfile(request, env) {
+  const a = await sessionAccount(request, env);
+  if (!a?.claimed_profile_id) return null;
+  const row = await env.DB.prepare("SELECT * FROM profiles WHERE id = ? AND status = 'active'").bind(a.claimed_profile_id).first();
+  return row ? rowToProfile(row) : null;
+}
+// What the confirm card shows: the public name, current role and field of the one confident match. Never an email, photo URL or edit link.
+const card = p => ({ id: p.id, name: p.fullName || p.displayName, role: p.currentRole || p.clues?.[p.clues.length - 1]?.title || "", org: p.clues?.[p.clues.length - 1]?.org || "", field: p.field || "" });
+
+export async function authMatch(request, env) {
+  const a = await sessionAccount(request, env);
+  if (!a) return err(401, "Sign in with LinkedIn first.");
+  if (a.claimed_profile_id) { const p = await claimedProfile(request, env); if (p) return json({ claimed: true, match: card(p) }); }
+  const own = a.profile_id ? await env.DB.prepare("SELECT status FROM profiles WHERE id = ?").bind(a.profile_id).first() : null;
+  if (own?.status === "active") return json({ match: null, hasProfile: true });
+  if (!(await rateLimit(env, `match:${a.id}`, 30, 3600))) return err(429, "Too many attempts. Try again later.");
+  const { match } = await matchFor(env, a);
+  return json({ match: match ? card(match) : null });
+}
+
+export async function authClaim(request, env) {
+  const a = await sessionAccount(request, env);
+  if (!a) return err(401, "Sign in with LinkedIn first.");
+  if (!(await rateLimit(env, `claim:${a.id}`, 20, 3600))) return err(429, "Too many attempts. Try again later.");
+  const b = await readJson(request, 500).catch(() => ({}));
+  if (b?.profileId === null) { await env.DB.prepare("UPDATE accounts SET claimed_profile_id = NULL WHERE id = ?").bind(a.id).run(); return json({ ok: true }); }
+  const { match } = await matchFor(env, a); // the server decides who is a confident match; the client can only confirm it
+  if (!match || match.id !== String(b?.profileId || "")) return err(409, "That doesn't look like a match for your LinkedIn name.");
+  await env.DB.prepare("UPDATE accounts SET claimed_profile_id = ? WHERE id = ?").bind(match.id, a.id).run();
+  return json({ ok: true });
+}
+
+// One-button import: the player pastes their LinkedIn link once, we fetch the public profile and fill the same editable preview the PDF import uses.
+// Nothing is saved here. Publishing still needs the consent tap (authJoin). The scraped name must match the LinkedIn sign-in name.
+export async function authLookup(request, env) {
+  if (!scraperEnabled(env)) return err(404, "Automatic import isn't switched on.");
+  const a = await sessionAccount(request, env);
+  if (!a) return err(401, "Sign in with LinkedIn first.");
+  const own = a.profile_id ? await env.DB.prepare("SELECT status FROM profiles WHERE id = ?").bind(a.profile_id).first() : null;
+  if (own?.status === "active") return err(409, "You're already in the game.");
+  const b = await readJson(request, 1000).catch(() => ({}));
+  const u = parseProfileUrl(b?.url);
+  if (!u) return err(400, "Paste your profile link, like https://www.linkedin.com/in/your-name");
+  // Opt-in only (LinkedIn data rule, Dec 2 2026): the player's own explicit "Add me to the game" tap, for their own profile, once.
+  if (b?.consent !== true) return err(400, "Tap \"Add me to the game\" to let us fetch your own profile.");
+  // One fetch per account, ever. A second fetch only on the player's own "Fetch again" tap, at most once a day and 3 in total; failed lookups don't count.
+  const prior = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(created_at) AS last FROM scraper_usage WHERE account_id = ? AND ok = 1").bind(a.id).first();
+  if (prior?.n >= 1) {
+    if (b?.refetch !== true) return err(409, "We already fetched your profile. Tap \"Fetch again\" or use the PDF import below.");
+    if (prior.n >= 3) return err(429, "You've reached the fetch limit for your account. Use the PDF import below instead.");
+    if (prior.last && Date.now() - Date.parse(prior.last.replace(" ", "T") + "Z") < 86400000) return err(429, "You fetched a moment ago. Try again tomorrow or use the PDF import below.");
+  }
+  const attempts = await env.DB.prepare("SELECT COUNT(*) AS n FROM scraper_usage WHERE account_id = ?").bind(a.id).first();
+  if (attempts?.n >= 6) return err(429, "That's enough attempts for your account. Use the PDF import below instead.");
+  if (!(await rateLimit(env, `lookup:${a.id}`, 3, 86400))) return err(429, "That's enough attempts for today. Use the PDF import below instead.");
+  const budget = await scraperBudget(env);
+  if (!budget.ok) return err(429, "Automatic import is resting for now. Use the PDF import below instead.");
+  // Reserve the estimated cost first so a burst can't overshoot the cap; settle to the real cost (or zero on a miss) afterwards.
+  const led = await env.DB.prepare("INSERT INTO scraper_usage (account_id, cost_usd) VALUES (?, ?)").bind(a.id, COST_PER_PROFILE_USD).run();
+  const rowId = led.meta?.last_row_id;
+  const settle = (cost, runId, ok) => env.DB.prepare("UPDATE scraper_usage SET cost_usd = ?, run_id = ?, ok = ? WHERE id = ?").bind(cost, runId || null, ok ? 1 : 0, rowId).run().catch(() => {});
+  let res;
+  try { res = await lookupProfile(env, u.url); }
+  catch (e) { await settle(0, e.runId, false); return err(e.code === "notfound" ? 404 : 502, e.code === "notfound" ? "We couldn't find career steps on that profile (it may be private). Use the PDF import below instead." : "Automatic import didn't work. Use the PDF import below instead."); }
+  const mine = sameName(a.name, res.name);
+  await settle(res.costUsd, res.runId, mine); // a paid fetch of someone else's profile is logged as not ok: nothing is returned or kept, and it still counts toward the attempt limit
+  if (!mine) return err(409, "That profile's name doesn't match your LinkedIn sign-in. Paste your own profile link.");
+  await env.DB.prepare("UPDATE accounts SET import_started_at = COALESCE(import_started_at, datetime('now')) WHERE id = ?").bind(a.id).run().catch(() => {});
+  return json({ rows: res.rows, linkedinUrl: u.url });
 }
 
 export function prevDay(day) {

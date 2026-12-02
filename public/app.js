@@ -99,15 +99,32 @@ async function home() {
   document.getElementById("daily")?.addEventListener("click", () => { store.game = null; });
 }
 
+// "Is this you?": the server found exactly one confident name match in the pool. One tap links it (read-only) and turns on For You. Never automatic.
+async function matchCard(el) {
+  let r; try { r = await api("/api/auth/match"); } catch { return; }
+  if (!el || !r.match || r.claimed) return;
+  const m = r.match;
+  el.innerHTML = `<div class="matchcard"><span class="lbl">Is this you?</span><div class="who"><strong>${esc(m.name)}</strong><span>${esc([m.role, m.org].filter(Boolean).join(" · "))}</span></div>
+    <div class="row stack"><button type="button" class="btn yellow big" id="yesme">Yes, that's me</button><button type="button" class="linkbtn" id="notme">Not me</button></div></div>`;
+  el.querySelector("#notme").onclick = () => { el.innerHTML = ""; };
+  el.querySelector("#yesme").onclick = async e => {
+    e.target.disabled = true;
+    try { await api("/api/auth/claim", { method: "POST", body: { profileId: m.id } }); store.game = null; location.hash = "#/play?mode=foryou"; }
+    catch (err) { toast(err.message); e.target.disabled = false; }
+  };
+}
+
 // For You needs your own profile. This doubles as the import funnel.
 function forYouGate(v) {
   const signedIn = !!account || v?.signedIn;
   shell(`<main class="page"><section class="hero gate">
     <h1>For <span>You</span></h1>
     <p>${signedIn ? "Add your career steps and we'll build rounds from people who share your employers, school, clubs and field." : "Sign in with LinkedIn, add your profile in about 10 seconds, and we'll build rounds from people who share your employers, school, clubs and field."}</p>
+    <div id="matchcard"></div>
     <div class="row stack">${signedIn ? `<a class="btn yellow big" href="#/me">Add my profile</a>` : config.linkedinLogin ? `<a class="btn yellow big" href="${esc(loginUrl())}">Sign in with LinkedIn</a>` : `<a class="btn yellow big" href="#/join">Add my profile</a>`}
       <a class="btn ghost" href="#/play?mode=daily">Play today's Daily instead</a></div>
   </section></main>`);
+  if (signedIn) matchCard(document.getElementById("matchcard"));
 }
 
 let view = null, choice = null, playKey = "", beatTarget = null;
@@ -661,6 +678,7 @@ async function accountPage() {
 // check the rows, tick the box. Skipping it is fine: you can play, keep a streak and share your invite link right away.
 function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
   const first = (account.name || "").split(" ")[0] || "there";
+  const lookup = !!config?.scraperLookup;
   const ev = (kind, method) => api("/api/auth/event", { method: "POST", body: { kind, method } }).catch(() => {});
   const ill = {
     more: `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="4" width="36" height="56" rx="7" fill="#fff" stroke="#c7d3e0" stroke-width="2"/><circle cx="32" cy="18" r="6" fill="#0a66c2"/><rect x="22" y="28" width="20" height="4" rx="2" fill="#dbe4ee"/><rect x="22" y="36" width="14" height="4" rx="2" fill="#dbe4ee"/><rect x="40" y="10" width="14" height="14" rx="7" fill="#ffd21f"/><circle cx="43.2" cy="17" r="1.4"/><circle cx="47" cy="17" r="1.4"/><circle cx="50.8" cy="17" r="1.4"/></svg>`,
@@ -670,9 +688,12 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
   shell(`<main class="page"><div class="panel" id="pf">
     <div class="acct"><div class="acavatar">${account.picture ? `<img src="${esc(account.picture)}" alt="" referrerpolicy="no-referrer">` : esc(initials(account.name))}</div>
       <div><b>You're in, ${esc(first)}.</b><small>Signed in with LinkedIn${account.streak ? ` · 🔥 ${account.streak}-day streak` : ""}</small></div></div>
+    <div id="matchcard"></div>
     <div id="import">
       <h1 style="margin:14px 0 4px;font-size:24px">Add yourself so friends can guess you</h1>
-      <p class="sub">Import your LinkedIn in about 30 seconds. Friends see one career step at a time, and your name only after they guess.</p>
+      <p class="sub">${lookup ? "Paste your LinkedIn link and we'll fill in your career steps. You check them before anything is public." : "Import your LinkedIn in about 30 seconds."} Friends see one career step at a time, and your name only after they guess.</p>
+      ${lookup ? `<div class="lookup"><label class="lbl" for="liurl">Your LinkedIn link</label><input id="liurl" type="url" inputmode="url" autocomplete="off" placeholder="linkedin.com/in/your-name"><button type="button" class="btn yellow big" id="lookup">Add me to the game</button><p class="consent">Tapping this fetches <b>your own</b> public LinkedIn profile, once, to fill in your career steps. It never looks anyone else up, and nothing is public until you check the steps and tick the box. <button type="button" class="linkbtn" id="refetch" hidden>Fetch again</button></p></div>` : ""}
+      <details class="alt" ${lookup ? "" : "open"}><summary class="linkbtn">${lookup ? "Or import a PDF instead" : "Import options"}</summary>
       <ol class="how3">
         <li>${ill.more}<span><b>1.</b> Open your profile, tap <b>More</b></span></li>
         <li>${ill.pdf}<span><b>2.</b> Tap <b>Save to PDF</b></span></li>
@@ -685,7 +706,8 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
       <details style="margin:10px 0"><summary class="linkbtn" style="display:inline-block">No PDF? Paste instead</summary>
         <textarea id="paste" rows="6" placeholder="Copy your Experience section from LinkedIn and paste it here" style="width:100%;margin-top:8px"></textarea>
         <button type="button" class="btn secondary" id="readpaste">Read it</button></details>
-      <div class="row" style="justify-content:flex-start;gap:14px"><button type="button" class="linkbtn" id="byhand">Type my steps instead</button><a class="linkbtn" href="#/play?mode=daily">Skip, just play</a></div>
+      <div class="row" style="justify-content:flex-start;gap:14px"><button type="button" class="linkbtn" id="byhand">Type my steps instead</button></div></details>
+      <div class="row" style="justify-content:flex-start;gap:14px"><a class="linkbtn" href="#/play?mode=daily">Skip, just play</a></div>
     </div>
     <div class="errors" id="errs" hidden></div>
     <div id="rows" hidden>
@@ -717,6 +739,18 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
   steps.addEventListener("click", e => { if (e.target.classList.contains("rm")) { if (steps.children.length <= 3) return toast("At least 3 steps"); e.target.closest(".step").remove(); } });
   root.querySelector("#addstep").onclick = () => { if (steps.children.length >= 6) return toast("Up to 6 steps"); steps.insertAdjacentHTML("beforeend", stepRow({}, steps.children.length)); };
   const note = n => toast(n >= 3 ? `Found ${n} steps. Check them and join.` : n ? `Found ${n}. Add what's missing and join.` : "Couldn't read any steps. Paste your Experience section or type them in.");
+  matchCard(root.querySelector("#matchcard"));
+  const doLookup = async (e, refetch) => {
+    const url = root.querySelector("#liurl").value.trim(); if (!url) return toast("Paste your LinkedIn link first");
+    const btn = root.querySelector("#lookup"), label = btn.textContent; btn.disabled = true; btn.textContent = "Fetching your profile…"; started();
+    try {
+      const r = await api("/api/auth/lookup", { method: "POST", body: { url: /^https?:\/\//i.test(url) ? url : `https://${url}`, consent: true, refetch: refetch || undefined } });
+      note(show(r.rows, "scrape")); root.querySelector("#li").value = r.linkedinUrl || ""; const rf = root.querySelector("#refetch"); if (rf) rf.hidden = false;
+      btn.textContent = "Added. Check your steps below";
+    } catch (err) { toast(err.message); btn.disabled = false; btn.textContent = label; }
+  };
+  root.querySelector("#lookup")?.addEventListener("click", e => doLookup(e, false));
+  root.querySelector("#refetch")?.addEventListener("click", e => doLookup(e, true));
   root.querySelector("#openli").addEventListener("click", started);
   root.querySelector("#byhand").onclick = () => { started(); show([], "hand"); };
   root.querySelector("#readpaste").onclick = async () => {
@@ -751,7 +785,7 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
 function privacy() {
   shell(`<main class="page"><div class="panel">
     <h1>Privacy & consent</h1>
-    <p>LinkedInGuessr only shows people who agreed to be in it: people who signed up here, and connections who gave the owner permission. It doesn't scrape LinkedIn and isn't affiliated with LinkedIn.</p>
+    <p>LinkedInGuessr only shows people who agreed to be in it: people who signed up here, and connections who gave the owner permission. It isn't affiliated with LinkedIn.${config?.scraperLookup ? " If you paste your own LinkedIn link, we fetch your public career steps through a data provider to fill in your preview; nothing is saved or shown until you check it and tick the consent box." : ""}</p>
     <p>During a round, players see each role's title, organization and description as written on the profile (the person's own name is masked), plus years. The name, bio and optional LinkedIn link show after the guess. The Global Daily uses well-known public figures whose career facts come from Wikipedia, with a source link on every reveal.</p>
     <p><b>Remove me:</b> every round result has an “Is this you? Remove me” link. The profile leaves the game right away while the request is reviewed.</p>
     <p><b>Sign-ups</b> can edit or delete their profile any time with their private edit link. Deleting removes the profile from the database.</p>
