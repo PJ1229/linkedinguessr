@@ -23,7 +23,8 @@
     "order": 3,
     "title": "Data Science Bootcamp Student",
     "orgType": "coding bootcamp",
-    "years": 1
+    "years": 1,
+    "org": "University of Michigan"
    },
    {
     "order": 4,
@@ -63,7 +64,8 @@
     "order": 3,
     "title": "Controls Engineer",
     "orgType": "automaker",
-    "years": 3
+    "years": 3,
+    "org": "University of Michigan"
    }
   ],
   "bio": "Dev test fixture. Not a real person; never served in production.",
@@ -97,7 +99,8 @@
     "order": 3,
     "title": "Video Editor",
     "orgType": "streaming platform",
-    "years": 4
+    "years": 4,
+    "org": "University of Michigan"
    },
    {
     "order": 4,

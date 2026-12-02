@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker from "../src/worker.js";
 import { makeD1 } from "./d1-shim.js";
+import { figuresSql } from "../scripts/figures-sql.mjs";
 import { seedSql } from "../scripts/seed-sql.mjs";
 import { deriveDisplayName } from "../src/auth.js";
 
@@ -201,6 +202,7 @@ test("invite circle: decks start from your circle and the public pool fills the 
 test("daily streak is saved for signed-in players, once per day", async () => {
   const DB = makeD1();
   for (const s of seedSql(fixtures, "fixture")) DB.raw.exec(s);
+  for (const s of figuresSql()) DB.raw.exec(s);
   const env = { DB, ...ON };
   const api = client(env); await signIn(api, maya);
   const play = async () => {

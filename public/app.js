@@ -14,7 +14,7 @@ let account = undefined; // undefined = not loaded yet, null = guest
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = n => Math.round(n).toLocaleString("en-US");
 const initials = name => String(name || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
-const yrs = y => (y === 0 ? "<1 yr" : `${y} yr${y === 1 ? "" : "s"}`);
+const yrs = y => (y == null || Number.isNaN(y) ? "" : y === 0 ? "<1 yr" : `${y} yr${y === 1 ? "" : "s"}`);
 
 async function api(path, { method = "GET", body } = {}) {
   const headers = { "content-type": "application/json" };
@@ -70,13 +70,19 @@ async function home() {
   const me = store.token ? `<a class="chip" href="#/me">Your profile</a>` : `<a class="chip" href="#/join">Add your profile</a>`;
   const st = streakStore.current(config.day);
   if (account) { st.streak = account.streak; if (account.playedToday && st.today == null) st.today = 0; }
-  let hardest = [];
+  let hardest = [], daily = null;
   try { hardest = (await api("/api/stumpers")).hardest; } catch { /* optional */ }
+  try { daily = await api("/api/daily"); } catch { /* optional */ }
+  const mySchool = daily?.local?.mine?.[0];
+  const schools = daily?.local?.schools || [];
+  const localBtn = mySchool ? `<a class="btn" id="localdaily" href="#/play?mode=local&school=${encodeURIComponent(mySchool.key)}">Local daily · ${esc(mySchool.label)}</a>`
+    : schools.length ? `<label class="localpick">Local daily <select id="localpick" aria-label="Pick a school for the Local Daily"><option value="">Pick your school…</option>${schools.map(x => `<option value="${esc(x.key)}">${esc(x.label)} (${x.count})</option>`).join("")}</select></label>` : "";
   shell(`<main class="page"><section class="hero">
     <h1>Who is <span>this</span>?</h1>
     <p>Read a stranger's career path one clue at a time and name them. Fewer clues, more points. It's someone in your extended network.</p>
-    <div class="row">${n ? `<a class="btn yellow" id="daily" href="#/play?mode=daily">Daily #${config.dailyNumber}${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a><button class="btn" id="play">Play 5 rounds</button>` : ""}<a class="btn ${n ? "ghost" : "yellow"}" href="#/join">Add your profile</a></div>
-    ${n ? `<p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's to keep it"}` : "Same 5 people for everyone each day. Build a streak."}</p>` : ""}
+    <div class="row">${n ? `<a class="btn yellow" id="daily" href="#/play?mode=daily">Today's Daily #${config.dailyNumber} · Top tech people${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a><button class="btn" id="play">Play 5 rounds</button>` : ""}<a class="btn ${n ? "ghost" : "yellow"}" href="#/join">Add your profile</a></div>
+    ${localBtn ? `<div class="row localrow">${localBtn}</div>` : ""}
+    ${n ? `<p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's to keep it"}` : "Today's daily: 5 famous tech people, the same for everyone. Build a streak."}</p>` : ""}
     ${n && !account && config.linkedinLogin ? `<p class="soft"><a href="${esc(loginUrl())}">Sign in with LinkedIn</a> to save your streak, get an invite link and play people from your circle. Playing as a guest works fine too.</p>` : ""}
     ${n && account && account.profileStatus === "hidden" ? `<p class="soft"><a href="#/me">Add your career steps</a> to join the game and let friends find you.</p>` : ""}
     ${n ? "" : `<div class="empty"><b>The deck is being set up.</b><br>Real, opted-in profiles show up here soon. Add yours and you'll be in the first games.</div>`}
@@ -91,22 +97,25 @@ async function home() {
   </main>`);
   document.getElementById("play")?.addEventListener("click", () => { store.game = null; location.hash = "#/play"; });
   document.getElementById("daily")?.addEventListener("click", () => { store.game = null; });
+  document.getElementById("localdaily")?.addEventListener("click", () => { store.game = null; });
+  document.getElementById("localpick")?.addEventListener("change", e => { if (e.target.value) { store.game = null; location.hash = `#/play?mode=local&school=${encodeURIComponent(e.target.value)}`; } });
 }
 
 // ---------------- play ----------------
 let view = null, choice = null, playKey = "";
 
 async function play(params = new URLSearchParams()) {
-  const mode = params.get("mode") === "daily" ? "daily" : "solo";
+  const mode = params.get("mode") === "daily" ? "daily" : params.get("mode") === "local" ? "local" : "solo";
   const code = params.get("c") || "";
-  playKey = mode === "daily" ? "daily" : code ? `c:${code}` : "solo";
+  const school = params.get("school") || "";
+  playKey = mode === "daily" ? "daily" : mode === "local" ? `local:${school}` : code ? `c:${code}` : "solo";
   try {
     let saved = null;
     try { saved = JSON.parse(store.game || "null"); } catch { /* ignore */ }
     view = saved && saved.key === playKey ? await api(`/api/games/${saved.id}`).catch(() => null) : null;
     if (!view || view.finished && !view.summary) view = null;
     if (!view) {
-      const body = mode === "daily" ? { mode: "daily" } : code ? { challenge: code } : {};
+      const body = mode === "daily" ? { mode: "daily" } : mode === "local" ? { mode: "local", school } : code ? { challenge: code } : {};
       view = await api("/api/games", { method: "POST", body });
       if (view.empty) { store.game = null; config.playableCount = 0; return home(); }
     }
@@ -137,7 +146,7 @@ function renderGame() {
     Array.from({ length: locked }, (_, i) => `<div class="clue locked" data-n="${r.revealed + i + 1}"><h3>Locked clue</h3><p>Unlock it for fewer points</p></div>`).join("") +
     `<div class="clue mystery" data-n="?"><h3>Who is this?</h3><p>Type their name, like “Maya R.”</p></div>`;
   const drop = Math.max(0, r.potential.typed - r.potential.next);
-  const banner = view.mode === "daily" ? `Daily #${view.daily.number}` : view.mode === "challenge" ? "Friend challenge" : "";
+  const banner = view.mode === "daily" ? (view.daily.kind === "local" ? `Local daily · ${view.daily.label}` : `Daily #${view.daily.number} · Top tech people`) : view.mode === "challenge" ? "Friend challenge" : "";
   shell(`<main class="play" id="main">
       <div class="prompt"><div class="kicker">${banner ? `${esc(banner)} · ` : ""}${view.deck && r.index <= view.deck.circle ? "From your circle · " : ""}Round ${r.index} of ${r.total} · Clue ${r.revealed} of ${r.available}</div><h1>Who is this?</h1></div>
       <section class="path" aria-label="Clues, earliest first">${cards}</section>
@@ -222,7 +231,7 @@ function renderReveal() {
   const p = rv.profile, res = rv.result;
   const max = 5000 * rv.niche.multiplier;
   const last = r.index >= r.total;
-  const source = p.source === "signup" ? "Opted in through sign-up" : p.source === "seed" ? "Opted in as a connection" : "Dev fixture";
+  const source = p.source === "public" ? "Public figure" : p.source === "signup" ? "Opted in through sign-up" : p.source === "seed" ? "Opted in as a connection" : "Dev fixture";
   const verdict = res.solved
     ? `<b>${res.revealed === 1 ? "First clue! " : "Got them. "}</b>${res.mode === "choice" ? "You picked the right name" : "You named them"} with ${res.revealed} of ${res.steps} clue${res.steps === 1 ? "" : "s"}.`
     : `<b>Stumped.</b> They were ${esc(p.name)}. ${res.revealed} of ${res.steps} clues used.`;
@@ -232,7 +241,7 @@ function renderReveal() {
       <div class="who burst"><div class="avatar">${esc(initials(p.name))}</div>
         <div><h2>${esc(p.name)}</h2><p>${esc(p.field || "")}${p.field ? " · " : ""}${esc(source)}</p></div>
         <div class="links">${p.linkedinUrl ? `<a class="chip li" href="${esc(p.linkedinUrl)}" target="_blank" rel="noopener noreferrer nofollow">View on LinkedIn ↗</a>` : ""}
-          <button class="linkbtn" id="removeme">Is this you? Remove me</button></div></div>
+          ${p.sourceUrl ? `<a class="chip li" href="${esc(p.sourceUrl)}" target="_blank" rel="noopener noreferrer">Source: ${esc(p.sourceLabel || "Wikipedia")} ↗</a>` : `<button class="linkbtn" id="removeme">Is this you? Remove me</button>`}</div></div>
       ${p.bio ? `<p class="revbio">“${esc(p.bio)}”</p>` : ""}
       <section class="path">${p.clues.map(c => clueCard(c)).join("")}</section>
     </div></div>
@@ -252,7 +261,7 @@ function renderReveal() {
   document.getElementById("next").addEventListener("click", async () => {
     try { view = await api(`/api/games/${view.gameId}/next`, { method: "POST" }); window.scrollTo(0, 0); renderGame(); } catch (e) { toast(e.message); }
   });
-  document.getElementById("removeme").addEventListener("click", () => removalModal(p));
+  document.getElementById("removeme")?.addEventListener("click", () => removalModal(p));
 }
 
 function countUp(el, to, ms = 1100) {
@@ -274,18 +283,18 @@ function renderSummary(s) {
   const pct = s.max ? s.score / s.max : 0;
   let streakLine = "";
   if (s.daily) {
-    const st = streakStore.record(s.daily.day, s.score);
-    streakLine = `🔥 ${(s.daily.streak?.streak ?? st.streak)}-day streak`;
+    const st = s.daily.kind === "local" ? null : streakStore.record(s.daily.day, s.score);
+    streakLine = s.daily.kind === "local" ? "" : `🔥 ${(s.daily.streak?.streak ?? st.streak)}-day streak`;
     if (account && s.daily.streak) account.streak = s.daily.streak.streak;
   }
   const extra = [
-    s.daily ? `Daily #${s.daily.number}${s.daily.beatPct != null ? ` · you beat ${s.daily.beatPct}% of players today` : ` · first player today`}` : "",
+    s.daily ? `${s.daily.kind === "local" ? `Local daily · ${s.daily.label}` : `Daily #${s.daily.number}`}${s.daily.beatPct != null ? ` · you beat ${s.daily.beatPct}% of players today` : ` · first player today`}` : "",
     streakLine,
     s.challenge ? (s.score > s.challenge.creatorScore ? `You beat your friend’s ${fmt(s.challenge.creatorScore)}!` : s.score === s.challenge.creatorScore ? `Tied your friend’s ${fmt(s.challenge.creatorScore)}` : `Your friend scored ${fmt(s.challenge.creatorScore)}`) : ""
   ].filter(Boolean);
   shell(`<section class="result summary" aria-label="Final score">
     <div class="top" style="flex:0 0 auto"><div class="inner pts" style="color:#fff">
-      <div class="kicker" style="color:var(--yellow);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px">${s.daily ? `Daily #${s.daily.number}` : "Game over"}</div>
+      <div class="kicker" style="color:var(--yellow);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px">${s.daily ? (s.daily.kind === "local" ? `Local daily` : `Daily #${s.daily.number}`) : "Game over"}</div>
       <div class="big" id="ptsnum">0</div><div style="color:var(--ink-2);margin-top:6px">of ${fmt(s.max)} possible${s.loggedIn ? "" : " · sign up to earn niche bonuses"}</div>
       ${extra.map(x => `<div class="extra">${esc(x)}</div>`).join("")}
     </div></div>
@@ -308,7 +317,7 @@ function renderSummary(s) {
 }
 
 function shareText(s, link) {
-  const head = s.daily ? `LinkedInGuessr Daily #${s.daily.number}` : "LinkedInGuessr";
+  const head = s.daily ? (s.daily.kind === "local" ? `LinkedInGuessr Local Daily` : `LinkedInGuessr Daily #${s.daily.number}`) : "LinkedInGuessr";
   return `${head} · ${fmt(s.score)} pts\n${s.rounds.map(rowGlyphs).join("\n")}\n${link ? "Can you beat me? " : ""}${link || location.origin}`;
 }
 
@@ -342,7 +351,7 @@ function drawShareCard(c, s) {
   const font = (w, sz) => `${w} ${sz}px -apple-system, BlinkMacSystemFont, "SF Pro Display", Helvetica, Arial, sans-serif`;
   x.fillStyle = "#fff"; x.font = font(700, 54); x.fillText("LinkedIn", 80, 130);
   const lw = x.measureText("LinkedIn").width; x.fillStyle = "#fecd19"; x.fillText("Guessr", 80 + lw, 130);
-  x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(600, 34); x.fillText(s.daily ? `DAILY #${s.daily.number}` : "WHO'S WHO", 80, 290);
+  x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(600, 34); x.fillText(s.daily ? (s.daily.kind === "local" ? "LOCAL DAILY" : `DAILY #${s.daily.number}`) : "WHO'S WHO", 80, 290);
   x.fillStyle = "#fff"; x.font = font(800, 190); x.fillText(fmt(s.score), 72, 470);
   x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(500, 38); x.fillText(`of ${fmt(s.max)} possible`, 80, 535);
   const colors = { y: "#fecd19", g: "#30d158", b: "#0a84ff", r: "#ff453a" };
@@ -572,7 +581,7 @@ function privacy() {
   shell(`<main class="page"><div class="panel">
     <h1>Privacy & consent</h1>
     <p>LinkedInGuessr only shows people who agreed to be in it: people who signed up here, and connections who gave the owner permission. It doesn't scrape LinkedIn and isn't affiliated with LinkedIn.</p>
-    <p>During a round, players only see job titles, organization types (never company names) and years. The name, bio and optional LinkedIn link show after the guess.</p>
+    <p>During a round, players see each role's title, organization and description as written on the profile (the person's own name is masked), plus years. The name, bio and optional LinkedIn link show after the guess. The Global Daily uses well-known public figures whose career facts come from Wikipedia, with a source link on every reveal.</p>
     <p><b>Remove me:</b> every round result has an “Is this you? Remove me” link. The profile leaves the game right away while the request is reviewed.</p>
     <p><b>Sign-ups</b> can edit or delete their profile any time with their private edit link. Deleting removes the profile from the database.</p>
     <p><b>Sign in with LinkedIn</b> (optional, only when enabled): we use LinkedIn's OpenID Connect with the scopes <i>openid, profile, email</i> only. We receive your name, photo and email. We never get your connections, messages or activity, and we can't post for you. Your email is kept private and never shown. Your photo is only shown to you on your account page. Signing in does <b>not</b> put you in the public game: you join only by picking your career steps and ticking the consent box. “Delete my account” on your account page removes your sign-in, sessions and profile.</p>

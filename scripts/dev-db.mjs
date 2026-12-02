@@ -3,12 +3,14 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { seedSql } from "./seed-sql.mjs";
+import { figuresSql } from "./figures-sql.mjs";
 
 const fixtures = JSON.parse(readFileSync(new URL("../tests/fixtures/dev-profiles.json", import.meta.url)));
 mkdirSync(".wrangler", { recursive: true });
-writeFileSync(".wrangler/dev-fixtures.sql", seedSql(fixtures, "fixture").join("\n"));
+writeFileSync(".wrangler/dev-fixtures.sql", [...seedSql(fixtures, "fixture"), ...figuresSql()].join("\n"));
 const run = file => execFileSync("npx", ["wrangler", "d1", "execute", "linkedinguessr", "--local", "--file", file], { stdio: "inherit" });
 run("migrations/0001_init.sql");
 run("migrations/0002_names.sql");
 run("migrations/0003_accounts.sql");
+run("migrations/0004_public_figures.sql");
 run(".wrangler/dev-fixtures.sql");

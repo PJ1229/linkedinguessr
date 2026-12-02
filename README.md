@@ -85,6 +85,12 @@ node scripts/validate-seed.mjs path/to/file.json   # any file
 
 It prints the field mix, seniority mix, pivot share and clue counts, and fails on schema errors, duplicates, fixtures in the seed, or links in an org name.
 
+## Dailies
+
+- **Global Daily** (the home page's yellow button): 5 well-known public tech figures, the same for everyone each day (seeded shuffle of the day, America/Detroit). Data is `data/public-figures.json`, built by `node scripts/verify-figures.mjs`, which fetches each person's English Wikipedia article and refuses to write the file unless every organization and date claim appears in it. Each figure carries its source URL (shown on the reveal). Load into prod D1 with `node scripts/seed-figures.mjs` and the MCP `execute` tool (public data, safe to keep).
+- **Local Daily**: people who list the same school (normalised: "University of Michigan - Ann Arbor" and "UMich" match), then public figures from that school, then other figures, with a note when topped up. Signed-in players default to their own school; guests pick one.
+- Dailies have no niche multiplier, so scores compare fairly. Only the Global Daily extends the streak.
+
 ## Sign in with LinkedIn (optional, off by default)
 
 OIDC (`openid profile email` only). Signed-in players get a deck built from their invite circle (1st/2nd/3rd degree, with the niche multipliers), filled from the public pool. Guest play always works. The feature stays off until `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` exist as Pages secrets. See [docs/linkedin-login-setup.md](docs/linkedin-login-setup.md). Migration `0003_accounts.sql` adds `accounts` and `sessions`. Nothing is scraped and no unofficial LinkedIn API is used.

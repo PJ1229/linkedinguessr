@@ -146,4 +146,15 @@ test("descriptions are verbatim, scrubbed of contact details and the person's ow
   const d = buildSteps(p)[0].desc;
   assert.ok(!d.includes("@") && !/555/.test(d) && !/Belva/i.test(d));
   assert.ok(d.includes("built the roster tool"));
+  assert.equal(d, "Belva built the roster tool.".replace("Belva", "▇▇▇"), "contact sentence dropped whole");
+});
+
+import { schoolKey, schoolsOf } from "../src/lib/schools.js";
+test("school keys normalise variants and never throw on odd input", () => {
+  assert.equal(schoolKey("University of Michigan - Ann Arbor"), "university of michigan");
+  assert.equal(schoolKey("UMich"), "university of michigan");
+  assert.equal(schoolKey("Ross School of Business, University of Michigan"), "university of michigan");
+  assert.equal(schoolKey("University of California, Los Angeles"), "university of california los angeles");
+  for (const odd of ["", " - ", "|", undefined, null, "(x)"]) assert.equal(typeof schoolKey(odd), "string");
+  assert.deepEqual(schoolsOf({ clues: [{ title: "Intern", org: "" }, { title: "B.S.", org: "Yale University" }, { title: "x" }] }).map(x => x.key), ["yale university"]);
 });
