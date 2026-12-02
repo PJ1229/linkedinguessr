@@ -70,68 +70,69 @@ const streakStore = {
 };
 
 // ---------------- home ----------------
+// Two ways to play: For You (your own profile decides who you get) and one Daily. Clubs are links (/c/shift), not modes.
 async function home() {
   const n = config?.playableCount ?? 0;
-  const me = store.token ? `<a class="chip" href="#/me">Your profile</a>` : `<a class="chip" href="#/join">Add your profile</a>`;
   const st = streakStore.current(config.day);
   if (account) { st.streak = account.streak; if (account.playedToday && st.today == null) st.today = 0; }
-  let hardest = [], daily = null;
-  try { hardest = (await api("/api/stumpers")).hardest; } catch { /* optional */ }
+  let daily = null;
   try { daily = await api("/api/daily"); } catch { /* optional */ }
-  const L = daily?.local || {}, mySchool = L.mine?.[0], fields = L.fields || [];
-  const schools = (L.schools || []).slice(); const defKey = L.defaults?.school || "university of michigan";
-  if (!schools.some(x => x.key === defKey)) schools.unshift({ key: defKey, label: "University of Michigan", count: 0 });
-  const fieldLabel = k => (fields.find(f => f.key === k) || {}).label || "";
-  // Personalised: same school AND same field as you. Known from your profile; otherwise pick (default UMich + tech).
-  const localBtn = mySchool && L.mineField ? `<a class="btn" id="localdaily" href="#/play?mode=local&school=${encodeURIComponent(mySchool.key)}&field=${L.mineField}">Local daily · ${esc(mySchool.label)} · ${esc(fieldLabel(L.mineField))}</a>`
-    : `<div class="localpick"><span>Local daily</span><select id="lschool" aria-label="School">${schools.map(x => `<option value="${esc(x.key)}" ${x.key === (mySchool?.key || defKey) ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select><select id="lfield" aria-label="Field">${fields.map(f => `<option value="${f.key}" ${f.key === (L.mineField || "tech") ? "selected" : ""}>${esc(f.label)}</option>`).join("")}</select><button class="btn" id="lgo">Play</button></div>`;
-  const invited = store.invite && !account ? `<p class="invitebar">🎉 A friend invited you. Play today's daily${config.linkedinLogin ? `, then <a href="${esc(loginUrl())}">sign in with LinkedIn</a> to join their circle and earn niche bonuses` : ""}.</p>` : "";
+  const ready = account?.profileStatus === "active";
+  const invited = store.invite && !account ? `<p class="invitebar">🎉 A friend invited you. Play, then <a href="${esc(loginUrl())}">sign in with LinkedIn</a> to join their circle.</p>` : "";
+  const sub = ready ? "People from your own career: where you've worked, studied and who you know."
+    : account ? "Add your profile once and we'll pick people from your own career." : "Sign in with LinkedIn and we'll pick people from your own career.";
+  const clubs = daily?.clubs || [];
   shell(`<main class="page">${invited}<section class="hero">
     <h1>Who is <span>this</span>?</h1>
-    <p>Read a stranger's career path one clue at a time and name them. Fewer clues, more points. It's someone in your extended network.</p>
-    <div class="row">${n ? `<a class="btn yellow" id="daily" href="#/play?mode=daily">Today's Daily #${config.dailyNumber} · Top tech people${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a><button class="btn" id="play">Play 5 rounds</button>` : ""}<a class="btn ${n ? "ghost" : "yellow"}" href="#/join">Add your profile</a></div>
-    ${localBtn ? `<div class="row localrow">${localBtn}</div>` : ""}
-    ${(daily?.clubs || []).length ? `<div class="clubrow"><span>UMich clubs</span>${daily.clubs.map(c => `<a class="chip clubchip" href="#/club/${esc(c.key)}">${esc(c.name)}${c.members ? ` · ${c.members}` : ""}</a>`).join("")}</div>` : ""}
-    ${n ? `<p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's to keep it"}` : "Today's daily: 5 famous tech people, the same for everyone. Build a streak."}</p>` : ""}
-    ${n && !account && config.linkedinLogin ? `<p class="soft"><a href="${esc(loginUrl())}">Sign in with LinkedIn</a> to save your streak, get an invite link and play people from your circle. Playing as a guest works fine too.</p>` : ""}
-    ${n && account && account.profileStatus === "hidden" ? `<p class="soft"><a href="#/me">Add your career steps</a> to join the game and let friends find you.</p>` : ""}
-    ${n ? "" : `<div class="empty"><b>The deck is being set up.</b><br>Real, opted-in profiles show up here soon. Add yours and you'll be in the first games.</div>`}
+    <p>Read a career one clue at a time and name the person. Fewer clues, more points.</p>
+    ${n ? `<div class="row stack"><a class="btn yellow big" id="foryou" href="#/play?mode=foryou">Play For You</a><span class="cta-sub">${esc(sub)}</span>
+      <a class="btn ghost" id="daily" href="#/play?mode=daily">Today's Daily #${config.dailyNumber}${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a></div>
+    <p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's daily to keep it"}` : ""}</p>`
+      : `<div class="empty"><b>The deck is being set up.</b><br>Add your profile and you'll be in the first games.</div>`}
+    ${!ready && !account && config.linkedinLogin ? `<p class="soft"><a href="${esc(loginUrl())}">Sign in with LinkedIn</a> to unlock For You. Guests can play the Daily right away.</p>` : ""}
+    ${account && !ready ? `<p class="soft"><a href="#/me">Add your career steps</a> to unlock For You.</p>` : ""}
+    ${clubs.length ? `<p class="clubs">UMich clubs: ${clubs.map(c => `<a href="#/club/${esc(c.key)}">${esc(c.name)}</a>`).join(" · ")}</p>` : ""}
     </section>
-    <section class="modes">
-      <div class="mode"><h3>One goal: the name</h3><p>Clues unlock earliest role first, then field, tags and a bio. Type a name for full points, or pick from 4 for half.</p></div>
-      <div class="mode"><h3>Niche bonus</h3><p>Signed-in players get ×1.5 for 2nd connections and ×2 for 3rd and beyond.</p></div>
-      <div class="mode"><h3>Challenge a friend</h3><p>Finish a game and send the exact same 5 people to a friend. Names never go in the link.</p></div>
-    </section>
-    ${hardest.length ? `<section class="hardest"><h2>Stumped the most players</h2><ol>${hardest.map(h => `<li><b>${esc(h.name)}</b><span>${h.stumpedPct}% stumped${h.avgClues ? ` · ${h.avgClues} clues avg` : ""}</span></li>`).join("")}</ol></section>` : ""}
-    <p class="foot">${n ? `${fmt(n)} people in the deck · ` : ""}${me} · <a href="#/privacy">Privacy</a> · Not affiliated with LinkedIn.</p>
+    <p class="foot">${n ? `${fmt(n)} people in the deck · ` : ""}${store.token ? `<a href="#/me">Your profile</a>` : `<a href="#/join">Add your profile</a>`} · <a href="#/privacy">Privacy</a> · Not affiliated with LinkedIn.</p>
   </main>`);
-  document.getElementById("play")?.addEventListener("click", () => { store.game = null; location.hash = "#/play"; });
+  document.getElementById("foryou")?.addEventListener("click", () => { store.game = null; });
   document.getElementById("daily")?.addEventListener("click", () => { store.game = null; });
-  document.getElementById("localdaily")?.addEventListener("click", () => { store.game = null; });
-  document.getElementById("lgo")?.addEventListener("click", () => { store.game = null; location.hash = `#/play?mode=local&school=${encodeURIComponent(document.getElementById("lschool").value)}&field=${document.getElementById("lfield").value}`; });
 }
 
-// ---------------- play ----------------
+// For You needs your own profile. This doubles as the import funnel.
+function forYouGate(v) {
+  const signedIn = !!account || v?.signedIn;
+  shell(`<main class="page"><section class="hero gate">
+    <h1>For <span>You</span></h1>
+    <p>${signedIn ? "Add your career steps and we'll build rounds from people who share your employers, school, clubs and field." : "Sign in with LinkedIn, add your profile in about 10 seconds, and we'll build rounds from people who share your employers, school, clubs and field."}</p>
+    <div class="row stack">${signedIn ? `<a class="btn yellow big" href="#/me">Add my profile</a>` : config.linkedinLogin ? `<a class="btn yellow big" href="${esc(loginUrl())}">Sign in with LinkedIn</a>` : `<a class="btn yellow big" href="#/join">Add my profile</a>`}
+      <a class="btn ghost" href="#/play?mode=daily">Play today's Daily instead</a></div>
+  </section></main>`);
+}
+
 let view = null, choice = null, playKey = "", beatTarget = null;
 
 async function play(params = new URLSearchParams()) {
   const booted = boot();
-  const mode = params.get("mode") === "daily" ? "daily" : params.get("mode") === "local" ? "local" : "solo";
+  let mode = params.get("mode") === "daily" ? "daily" : params.get("mode") === "local" ? "local" : params.get("mode") === "foryou" ? "foryou" : "solo";
+  // Old Local-daily links still work: same school + field, now played as the one Daily (club links keep their own bucket).
+  if (mode === "local" && !params.get("club") && params.get("school")) { params = new URLSearchParams(params); params.set("mode", "daily"); mode = "daily"; history.replaceState(null, "", `#/play?${params}`); }
   const code = params.get("c") || "";
   // A challenge link to a daily carries the sender's score and the daily number (never a name): it only counts while that daily is the one being played.
-  beatTarget = mode !== "solo" && Number(params.get("beat")) > 0 ? { score: Math.round(Number(params.get("beat"))), d: params.get("d") || "" } : null;
+  beatTarget = (mode === "daily" || mode === "local") && Number(params.get("beat")) > 0 ? { score: Math.round(Number(params.get("beat"))), d: params.get("d") || "" } : null;
   const school = params.get("school") || "", fieldPick = params.get("field") || "", club = mode === "local" ? (params.get("club") || "").toLowerCase().replace(/[^a-z0-9-]/g, "") : "";
   if (mode === "local" && school) { try { localStorage.setItem("lg_school", school); localStorage.setItem("lg_field", fieldPick || "tech"); } catch { /* ignore */ } }
-  playKey = mode === "daily" ? "daily" : mode === "local" ? (club ? `club:${club}` : `local:${school}:${fieldPick}`) : code ? `c:${code}` : "solo";
+  playKey = mode === "foryou" ? `foryou:${params.get("club") || ""}` : mode === "daily" ? (school ? `local:${school}:${fieldPick}` : "daily") : mode === "local" ? (club ? `club:${club}` : `local:${school}:${fieldPick}`) : code ? `c:${code}` : "solo";
   try {
     let saved = null;
     try { saved = JSON.parse(store.game || "null"); } catch { /* ignore */ }
     view = saved && saved.key === playKey ? await api(`/api/games/${saved.id}`).catch(() => null) : null;
     if (!view || view.finished && !view.summary) view = null;
     if (!view) {
-      const body = mode === "daily" ? { mode: "daily" } : mode === "local" ? (club ? { mode: "local", club } : { mode: "local", school, field: fieldPick }) : code ? { challenge: code } : {};
+      const body = mode === "foryou" ? { mode: "foryou", club: (params.get("club") || "").toLowerCase().replace(/[^a-z0-9-]/g, "") || undefined } : mode === "daily" ? (school ? { mode: "daily", school, field: fieldPick || "tech" } : { mode: "daily" }) : mode === "local" ? (club ? { mode: "local", club } : { mode: "local", school, field: fieldPick }) : code ? { challenge: code } : {};
       view = await api("/api/games", { method: "POST", body });
       if (view.empty) { await booted; store.game = null; config.playableCount = 0; return home(); }
+      if (view.needProfile) { await booted; store.game = null; return forYouGate(view); }
     }
     store.game = JSON.stringify({ key: playKey, id: view.gameId });
     await booted;
@@ -179,7 +180,7 @@ function renderGame() {
     Array.from({ length: locked }, (_, i) => `<div class="clue locked" data-n="${r.revealed + i + 1}"><h3>Locked clue</h3><p>Unlock it for fewer points</p></div>`).join("") +
     `<div class="clue mystery" data-n="?"><h3>Who is this?</h3><p>Type their name, like “Maya R.”</p></div>`;
   const drop = Math.max(0, r.potential.typed - r.potential.next);
-  const banner = view.mode === "daily" ? (view.daily.kind === "local" ? `Local daily · ${view.daily.label}` : `Daily #${view.daily.number} · Top tech people`) : view.mode === "challenge" ? "Friend challenge" : "";
+  const banner = view.mode === "foryou" ? "For you" : view.mode === "daily" ? (view.daily.club ? `${view.daily.label} daily` : view.daily.kind === "local" ? `Daily · ${view.daily.label}` : `Daily #${view.daily.number} · Top tech people`) : view.mode === "challenge" ? "Friend challenge" : "";
   const hint = nicheHint(r);
   shell(`<main class="play" id="main">
       <div class="prompt"><div class="kicker">${banner ? `${esc(banner)} · ` : ""}${view.deck && r.index <= view.deck.circle ? "From your circle · " : ""}Round ${r.index} of ${r.total} · Clue ${r.revealed} of ${r.available}</div><h1>Who is this?</h1>${hint}</div>
@@ -292,7 +293,7 @@ function renderReveal() {
     <div class="bottom"><div class="inner">
       <div class="pts"><div class="big" id="ptsnum">0</div><div class="of">of ${fmt(max)} points${rv.niche.multiplier > 1 && res.solved ? ` · ×${rv.niche.multiplier} niche bonus (${esc(rv.niche.label)})` : ""}</div></div>
       <div class="bar" aria-hidden="true"><i id="bar-base"></i><i class="bonus" id="bar-bonus"></i></div>
-      <p class="verdict">${verdict}</p>${st}
+      <p class="verdict">${verdict}</p>${rv.why ? `<p class="why">✨ ${esc(rv.why)}</p>` : ""}${st}
       <div class="row"><button class="btn" id="next">${last ? "See results" : "Next round"}</button></div>
     </div></div></section>`, { status: statusBox(r.index, r.total, r.score, null) });
   requestAnimationFrame(() => setTimeout(() => {
@@ -339,7 +340,7 @@ function renderSummary(s) {
   ].filter(Boolean);
   shell(`<section class="result summary" aria-label="Final score">
     <div class="top" style="flex:0 0 auto"><div class="inner pts" style="color:#fff">
-      <div class="kicker" style="color:var(--yellow);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px">${s.daily ? (s.daily.kind === "local" ? `Local daily` : `Daily #${s.daily.number}`) : "Game over"}</div>
+      <div class="kicker" style="color:var(--yellow);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px">${s.mode === "foryou" ? "For you" : s.daily ? (s.daily.club ? `${esc(s.daily.label)} daily` : `Daily #${s.daily.number}`) : "Game over"}</div>
       <div class="big" id="ptsnum">0</div><div style="color:var(--ink-2);margin-top:6px">of ${fmt(s.max)} possible${s.loggedIn || s.daily ? "" : " · sign up to earn niche bonuses"}</div>
       ${extra.map(x => `<div class="extra">${esc(x)}</div>`).join("")}
     </div></div>
@@ -355,13 +356,13 @@ function renderSummary(s) {
       ${!account && config.linkedinLogin ? `<div class="promo"><b>Keep your streak and bring friends in.</b><span>Sign in with LinkedIn in one tap to save streaks, get your invite link, and play people from your circle.</span><a class="btn yellow" href="${esc(loginUrl())}">Sign in with LinkedIn</a></div>` : ""}
       ${s.daily ? `<p class="sub tiny" style="text-align:center">${s.daily.kind === "local" ? "" : "Come back tomorrow for a new Daily and keep your streak. "}The challenge link has no names in it: friends play the same five people and see your score to beat.</p>` : `<a class="btn yellow wide" href="#/play?mode=daily" id="todaycta">Play today's Daily #${config.dailyNumber} · Top tech people</a>`}
       ${account?.inviteCode ? `<div class="promo"><b>Bring friends into your circle</b><span>People who join through your link earn you a niche bonus: ×1.5 for 2nd connections, ×2 for 3rd and beyond.</span><div class="copy"><input type="text" readonly value="${esc(inviteLink(account.inviteCode))}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(inviteLink(account.inviteCode))}">Copy</button></div></div>` : ""}
-      <div class="row"><button class="btn yellow" id="share">Share</button><button class="btn" id="challenge">${s.daily ? (s.daily.kind === "local" ? "Challenge a friend on this Local daily" : "Challenge a friend on this daily") : "Challenge a friend"}</button><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
+      <div class="row"><button class="btn yellow" id="share">Share</button><button class="btn" id="challenge">${s.daily ? "Challenge a friend on this daily" : "Challenge a friend"}</button><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
     </div></div></section>`, { status: "" });
   requestAnimationFrame(() => setTimeout(() => { const ba = document.getElementById("bar-base"), num = document.getElementById("ptsnum"); if (!ba || !num) return; ba.style.width = `${pct * 100}%`; countUp(num, s.score, 1400); }, 60));
   drawShareCard(document.getElementById("card"), s);
   tickCountdown();
   document.getElementById("othercta")?.addEventListener("click", () => { store.game = null; });
-  document.getElementById("again").addEventListener("click", () => { store.game = null; const same = location.hash === "#/play"; location.hash = "#/play"; if (same) play(); });
+  document.getElementById("again").addEventListener("click", () => { store.game = null; const to = s.mode === "foryou" ? "#/play?mode=foryou" : "#/play"; const same = location.hash === to; location.hash = to; if (same) play(); });
   document.getElementById("share").addEventListener("click", () => share(s, !!s.daily));
   wireCopy();
   document.getElementById("todaycta")?.addEventListener("click", () => { store.game = null; });
@@ -390,8 +391,7 @@ function dailyExtras(s) {
   const youIn = (d.board || []).some(r => r.you);
   const board = rows ? `<section class="board" aria-label="Today's leaderboard"><h2>Today · ${esc(local ? d.label || "Local daily" : "Global daily")}</h2><ol>${rows}</ol>${youIn || !d.rank ? "" : `<p class="mine">You: #${d.rank} of ${d.players}</p>`}${d.players > 1 && youIn ? `<p class="mine">${d.players} players today</p>` : ""}</section>` : "";
   const st = streakStore.current(config.day);
-  const other = local ? (st.today == null ? `<a class="btn secondary wide" href="#/play?mode=daily" id="othercta">Now play the Global daily · Top tech people</a>` : "")
-    : (account || config.playableCount ? `<a class="btn secondary wide" href="#/play?mode=local&school=${encodeURIComponent(localStorage.getItem("lg_school") || "university of michigan")}&field=${encodeURIComponent(localStorage.getItem("lg_field") || "tech")}" id="othercta">Now try your Local daily</a>` : "");
+  const other = `<a class="btn secondary wide" href="#/play?mode=foryou" id="othercta">${account?.profileStatus === "active" ? "Now play For You" : "Unlock For You: add your profile"}</a>`;
   return `${board}<div class="comeback"><span>Next daily in</span> <b id="cd">${untilNextDaily()}</b>${st.streak ? ` · keep your 🔥 ${st.streak}-day streak alive` : ""}</div>${other}`;
 }
 function tickCountdown() { const el = document.getElementById("cd"); if (!el) return; el.textContent = untilNextDaily(); setTimeout(tickCountdown, 1000); }
@@ -807,7 +807,8 @@ async function clubPage(key) {
     <p class="clubkick">${esc(c.pitch)}</p>
     <h1>Today's <span>${esc(c.short)}</span> daily</h1>
     <p>Five people from ${esc(c.name)}. Read their career one clue at a time and guess who. Same five for everyone today, new set tomorrow.</p>
-    <div class="row"><a class="btn yellow" id="clubgo" href="#/play?mode=local&club=${esc(c.key)}">Play today's ${esc(c.short)} daily</a><a class="btn ghost" href="#/join">I'm in ${esc(c.short)}: add me</a></div>
+    <div class="row"><a class="btn yellow" id="clubgo" href="#/play?mode=local&club=${esc(c.key)}">Play today's ${esc(c.short)} daily</a><a class="btn ghost" href="#/play?mode=foryou&club=${esc(c.key)}">For You in ${esc(c.short)}</a></div>
+    <p class="soft"><a href="#/join">I'm in ${esc(c.short)}: add me</a></p>
     <p class="soft">${d.members ? `${d.members} ${esc(c.short)} member${d.members === 1 ? " is" : "s are"} in the deck. ` : ""}Add your profile and tick ${esc(c.name)} to join the deck.</p>
     ${rows ? `<section class="board" aria-label="Today's leaderboard"><h2>Today · ${esc(c.name)}</h2><ol>${rows}</ol></section>` : `<p class="soft">Be the first on today's ${esc(c.short)} board.</p>`}
     </section><p class="foot"><a href="#/">All dailies</a> · <a href="#/privacy">Privacy</a> · Not affiliated with LinkedIn.</p></main>`);

@@ -45,7 +45,7 @@ export const CLUE_FLOOR = 2.0;
 export function rankClues(p, { stats = null, bucketSchool = null, bucketOrgs = null, debug = null } = {}) {
   const n = p.clues.length;
   const idf = (m, k) => stats && k ? Math.log((stats.N + 1) / ((m.get(k) || 0) + 1)) : 0;
-  const shared = c => (bucketSchool && c.org && schoolKey(c.org) === bucketSchool) || (bucketOrgs && c.org && [...bucketOrgs].some(b => key(c.org).split(" ").includes(b) || key(c.org).includes(b)));
+  const shared = c => (bucketSchool && c.org && schoolKey(c.org) === bucketSchool) || (bucketOrgs && c.org && [...bucketOrgs].some(b => key(c.org) === b || key(c.org).split(" ").includes(b) || (b.length > 5 && key(c.org).includes(b))));
   const scored = p.clues.map((c, i) => {
     const spec = !c.org || VAGUE_ORG.test(c.org.trim()) ? idf(stats?.title || new Map(), key(c.title)) : 0.65 * idf(stats?.org || new Map(), key(c.org)) + 0.35 * idf(stats?.title || new Map(), key(c.title));
     let sc = spec;

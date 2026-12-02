@@ -194,3 +194,21 @@ test("fuzzy names: typos, accents, nicknames, unique last name, did-you-mean", (
   assert.equal(didYouMean("Alexandrea Kowalsky", ps), "Alexandra Kowalski");
   assert.equal(didYouMean("zzz", ps), null);
 });
+
+import { overlap, rankForYou, myOrgKeys } from "../src/lib/foryou.js";
+test("For You: same employer beats club beats school+field beats field; shared attributes stay off clue 1", () => {
+  const me = mkP("me", [["B.S., Computer Engineering", "University of Michigan", "2021 – 2025"], ["Software Engineering Intern", "NVIDIA", "May – Aug 2024"]], { field: "Engineering & Tech" });
+  const nv = mkP("nv", [["Hardware Engineer", "NVIDIA", "2023 – Present"], ["Intern", "Acme"]], { field: "Sales & Marketing" });
+  const club = mkP("club", [["Designer", "Shift Creator Space"], ["Intern", "Beta"]], { field: "Creative & Film" });
+  const sf = mkP("sf", [["B.S., EE", "University of Michigan", "2020 – 2024"], ["Engineer", "Gamma"]], { field: "Engineering & Tech" });
+  const f = mkP("f", [["Engineer", "Delta"]], { field: "Engineering & Tech" });
+  const none = mkP("none", [["Chef", "Diner"]], { field: "Food & Hospitality" });
+  const meClub = { ...me, clubs: ["shift"] };
+  const r = rankForYou(meClub, [none, f, sf, club, nv]).map(x => x.p.id);
+  assert.deepEqual(r, ["nv", "club", "sf", "f", "none"]);
+  assert.match(overlap(me, nv).why, /NVIDIA/);
+  assert.ok(myOrgKeys(me).includes("nvidia") && myOrgKeys(me).includes("university of michigan"));
+  const stats = buildClueStats([me, nv, club, sf, f, none]);
+  const round = makeRound(nv, { stats, bucketOrgs: myOrgKeys(me) });
+  assert.notEqual(nv.clues[round.order[0]].org, "NVIDIA"); // the shared employer is not clue 1
+});
