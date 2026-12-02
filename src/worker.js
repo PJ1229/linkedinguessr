@@ -4,7 +4,9 @@ import { validateProfileInput, LIMITS } from "./lib/profile.js";
 import { ORG_TYPES, FIELDS, SUGGESTED_TAGS } from "./lib/taxonomy.js";
 import { makeRound, publicRound, applyGuess, buildSteps, shuffle, seeded, ROUNDS_PER_GAME } from "./lib/game.js";
 import { suggest, firstNameCounts } from "./lib/names.js";
-import { schoolsOf } from "./lib/schools.js";
+import { schoolsOf, schoolKey } from "./lib/schools.js";
+const UMICH = "university of michigan";
+import { popularity, isTech, composeDaily, dailyMultiplier, dailyLabel, fieldBucket, bucketLabel, BUCKETS } from "./lib/signal.js";
 import { buildAdjacency, degreesFrom } from "./lib/graph.js";
 import { MAX_POINTS, CHOICE_CAP } from "./lib/scoring.js";
 import { linkedinEnabled, linkedinStart, linkedinCallback, authMe, authLogout, authJoin, authEvent, authLink, sessionProfile, recordDaily, deleteAccountFor } from "./auth.js";
@@ -219,16 +221,21 @@ async function getConfig(env) {
 }
 
 // Global Daily: 5 well-known public tech figures, same for everyone, picked by a seeded shuffle of the day.
-async function dailyDeck(env, key, ids, salt) {
+async function dailyDeck(env, key, cands, salt) {
   const day = detroitDay();
   const k = `${day}:${key}`; // namespaced: the pre-figures daily used the bare date
   let row = await env.DB.prepare("SELECT ids FROM daily_decks WHERE day = ?").bind(k).first();
   if (!row) {
-    const picked = shuffle(ids.slice().sort(), seeded(`linkedinguessr:${salt}:${day}`)).slice(0, ROUNDS_PER_GAME);
-    await env.DB.prepare("INSERT OR IGNORE INTO daily_decks (day, ids) VALUES (?, ?)").bind(k, JSON.stringify(picked)).run();
+    const picked = composeDaily(cands, seeded(`linkedinguessr:${salt}:${day}`), ROUNDS_PER_GAME); // ~3 popular + 1 mid + 1 niche, easiest first
+    const mult = Object.fromEntries(picked.map(id => [id, dailyMultiplier(cands.find(c => c.id === id).pop)]));
+    // Cached per (school, field, day): everyone in the same bucket gets the same five people AND the same bonuses.
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO daily_decks (day, ids) VALUES (?, ?)").bind(k, JSON.stringify(picked)),
+      env.DB.prepare("INSERT OR IGNORE INTO daily_decks (day, ids) VALUES (?, ?)").bind(`${k}#m`, JSON.stringify(mult))]);
     row = await env.DB.prepare("SELECT ids FROM daily_decks WHERE day = ?").bind(k).first();
   }
-  return { day, ids: JSON.parse(row.ids) };
+  const mrow = await env.DB.prepare("SELECT ids FROM daily_decks WHERE day = ?").bind(`${k}#m`).first();
+  return { day, ids: JSON.parse(row.ids), mult: mrow ? JSON.parse(mrow.ids) : {} };
 }
 
 // Local Daily: people who list the same school, topped up with public figures from that school, then other public figures.
@@ -258,32 +265,42 @@ async function startGame(request, env) {
   if (body.mode === "daily") {
     const figures = await activeFigures(env);
     if (!figures.length) return err(503, "Today's daily isn't ready yet.");
-    const deck = await dailyDeck(env, "global", figures.map(f => f.id), "global");
+    const deck = await dailyDeck(env, "global", figures.map(f => ({ id: f.id, pop: popularity(f), tech: 1 })), "global");
     const byId = new Map(figures.map(f => [f.id, f]));
     picks = deck.ids.map(id => byId.get(id)).filter(Boolean);
-    state.mode = "daily"; state.daily = { day: deck.day, number: dailyNumber(deck.day), kind: "global", label: "Top tech people", scope: deck.day };
+    state.mode = "daily"; state.daily = { day: deck.day, number: dailyNumber(deck.day), kind: "global", label: "Top tech people", scope: deck.day, mult: deck.mult };
     decoyPool = figures;
   } else if (body.mode === "local") {
     let school = String(body.school || "").toLowerCase().slice(0, 80);
     const mine = player ? schoolsOf(player) : [];
     if (!school && mine.length) school = mine[0].key;
-    if (!school) return err(400, "Pick a school for your Local Daily.");
+    if (!school) school = UMICH; else school = schoolKey(school);
+    // Same school AND same field: the player's own field when we know it, else what they picked, else tech.
+    const wanted = String(body.field || "").toLowerCase();
+    const field = BUCKETS.some(b => b.key === wanted) ? wanted : player?.clues?.length ? fieldBucket(player) : "tech";
     const { people, figures, fromSchool } = await localPool(env, school, player?.id);
-    const label = (mine.find(x => x.key === school) || (await schoolsIndex(env)).find(x => x.key === school) || {}).label || school;
-    const ids = [...people.map(p => p.id), ...fromSchool.map(f => f.id)];
-    const topUp = figures.filter(f => !fromSchool.includes(f)).map(f => f.id);
-    const deck = await dailyDeck(env, `local:${school}`, ids, `local:${school}`);
+    const label = (mine.find(x => x.key === school) || (await schoolsIndex(env)).find(x => x.key === school) || {}).label || (school === UMICH ? "University of Michigan" : school);
+    const inField = [...people, ...fromSchool].filter(p => p.source === "public" || fieldBucket(p) === field);
+    const rest = people.filter(p => !inField.includes(p));
+    const pool = inField.length >= ROUNDS_PER_GAME ? inField : [...inField, ...rest];
+    // Popularity: tech uses the absolute signal score; other fields rank within their own pool (top = x1.0, bottom = x2.0).
+    const abs = new Map(pool.map(p => [p.id, popularity(p)]));
+    const ranked = pool.slice().sort((a, b) => abs.get(a.id) - abs.get(b.id) || (a.clues || []).length - (b.clues || []).length || (a.id < b.id ? -1 : 1));
+    const pop = p => field === "tech" || p.source === "public" ? abs.get(p.id) : ranked.length < 2 ? 70 : Math.round(100 * ranked.indexOf(p) / (ranked.length - 1));
+    const cands = pool.map(p => ({ id: p.id, pop: pop(p), tech: inField.includes(p) ? 1 : 0 }));
+    const topUp = figures.filter(f => !pool.includes(f)).map(f => f.id);
+    const deck = await dailyDeck(env, `local:${school}:${field}`, cands, `local:${school}:${field}`);
     let chosen = deck.ids;
     let filler = 0;
     if (chosen.length < ROUNDS_PER_GAME) {
-      const extra = shuffle(topUp.slice().sort(), seeded(`linkedinguessr:fill:${school}:${deck.day}`)).slice(0, ROUNDS_PER_GAME - chosen.length);
+      const extra = shuffle(topUp.slice().sort(), seeded(`linkedinguessr:fill:${school}:${field}:${deck.day}`)).slice(0, ROUNDS_PER_GAME - chosen.length);
       filler = extra.length; chosen = [...chosen, ...extra];
     }
     const byId = new Map([...all, ...figures].map(p => [p.id, p]));
     picks = chosen.map(id => byId.get(id)).filter(Boolean);
     if (!picks.length) return err(404, "Nobody from that school is in the game yet.");
     state.mode = "daily";
-    state.daily = { day: deck.day, number: dailyNumber(deck.day), kind: "local", label, school, filler, scope: `${deck.day}:local:${school}` };
+    state.daily = { day: deck.day, number: dailyNumber(deck.day), kind: "local", label: `${label} · ${bucketLabel(field)}`, school, field, filler, scope: `${deck.day}:local:${school}:${field}`, mult: deck.mult };
     decoyPool = [...people, ...figures];
   } else if (body.challenge) {
     const ch = await env.DB.prepare("SELECT * FROM challenges WHERE code = ?").bind(String(body.challenge).slice(0, 20)).first();
@@ -304,9 +321,12 @@ async function startGame(request, env) {
   }
   if (!picks.length) return json({ empty: true, message: "No profiles yet. Be the first to add yours." }, 200);
 
-  const isDaily = state.mode === "daily"; // dailies are the same for everyone: no niche multiplier
+  const isDaily = state.mode === "daily"; // dailies are the same for everyone: the niche bonus comes from how well known the person is, not from who you know
   const degrees = player && !isDaily ? await degreesForPlayer(env, player.id) : new Map();
-  state.rounds = picks.map(p => makeRound(p, { pool: decoyPool, degree: player && !isDaily ? degrees.get(p.id) ?? null : null, loggedIn: !!player && !isDaily }));
+  state.rounds = picks.map(p => {
+    if (isDaily) { const m = state.daily.mult?.[p.id] ?? dailyMultiplier(popularity(p)); return makeRound(p, { pool: decoyPool, multiplier: m, niche: dailyLabel(m) }); }
+    return makeRound(p, { pool: decoyPool, degree: player ? degrees.get(p.id) ?? null : null, loggedIn: !!player });
+  });
   const id = randomToken(16);
   await env.DB.prepare("INSERT INTO games (id, player_id, state) VALUES (?, ?, ?)").bind(id, player?.id || null, JSON.stringify(state)).run();
   if (Math.random() < 0.05) await env.DB.batch([
@@ -408,7 +428,7 @@ async function getDaily(request, env) {
   const mine = player ? schoolsOf(player) : [];
   const schools = await schoolsIndex(env);
   return json({ day, number: dailyNumber(day), players: t.n, title: "Top tech people", figures: (await activeFigures(env)).length,
-    local: { mine, schools, loggedIn: !!player } });
+    local: { mine, schools, loggedIn: !!player, mineField: player?.clues?.length ? fieldBucket(player) : null, fields: BUCKETS, defaults: { school: UMICH, field: "tech" } } });
 }
 
 async function signup(request, env) {

@@ -74,10 +74,13 @@ async function home() {
   let hardest = [], daily = null;
   try { hardest = (await api("/api/stumpers")).hardest; } catch { /* optional */ }
   try { daily = await api("/api/daily"); } catch { /* optional */ }
-  const mySchool = daily?.local?.mine?.[0];
-  const schools = daily?.local?.schools || [];
-  const localBtn = mySchool ? `<a class="btn" id="localdaily" href="#/play?mode=local&school=${encodeURIComponent(mySchool.key)}">Local daily · ${esc(mySchool.label)}</a>`
-    : schools.length ? `<label class="localpick">Local daily <select id="localpick" aria-label="Pick a school for the Local Daily"><option value="">Pick your school…</option>${schools.map(x => `<option value="${esc(x.key)}">${esc(x.label)} (${x.count})</option>`).join("")}</select></label>` : "";
+  const L = daily?.local || {}, mySchool = L.mine?.[0], fields = L.fields || [];
+  const schools = (L.schools || []).slice(); const defKey = L.defaults?.school || "university of michigan";
+  if (!schools.some(x => x.key === defKey)) schools.unshift({ key: defKey, label: "University of Michigan", count: 0 });
+  const fieldLabel = k => (fields.find(f => f.key === k) || {}).label || "";
+  // Personalised: same school AND same field as you. Known from your profile; otherwise pick (default UMich + tech).
+  const localBtn = mySchool && L.mineField ? `<a class="btn" id="localdaily" href="#/play?mode=local&school=${encodeURIComponent(mySchool.key)}&field=${L.mineField}">Local daily · ${esc(mySchool.label)} · ${esc(fieldLabel(L.mineField))}</a>`
+    : `<div class="localpick"><span>Local daily</span><select id="lschool" aria-label="School">${schools.map(x => `<option value="${esc(x.key)}" ${x.key === (mySchool?.key || defKey) ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select><select id="lfield" aria-label="Field">${fields.map(f => `<option value="${f.key}" ${f.key === (L.mineField || "tech") ? "selected" : ""}>${esc(f.label)}</option>`).join("")}</select><button class="btn" id="lgo">Play</button></div>`;
   const invited = store.invite && !account ? `<p class="invitebar">🎉 A friend invited you. Play today's daily${config.linkedinLogin ? `, then <a href="${esc(loginUrl())}">sign in with LinkedIn</a> to join their circle and earn niche bonuses` : ""}.</p>` : "";
   shell(`<main class="page">${invited}<section class="hero">
     <h1>Who is <span>this</span>?</h1>
@@ -100,7 +103,7 @@ async function home() {
   document.getElementById("play")?.addEventListener("click", () => { store.game = null; location.hash = "#/play"; });
   document.getElementById("daily")?.addEventListener("click", () => { store.game = null; });
   document.getElementById("localdaily")?.addEventListener("click", () => { store.game = null; });
-  document.getElementById("localpick")?.addEventListener("change", e => { if (e.target.value) { store.game = null; location.hash = `#/play?mode=local&school=${encodeURIComponent(e.target.value)}`; } });
+  document.getElementById("lgo")?.addEventListener("click", () => { store.game = null; location.hash = `#/play?mode=local&school=${encodeURIComponent(document.getElementById("lschool").value)}&field=${document.getElementById("lfield").value}`; });
 }
 
 // ---------------- play ----------------
@@ -109,15 +112,15 @@ let view = null, choice = null, playKey = "";
 async function play(params = new URLSearchParams()) {
   const mode = params.get("mode") === "daily" ? "daily" : params.get("mode") === "local" ? "local" : "solo";
   const code = params.get("c") || "";
-  const school = params.get("school") || "";
-  playKey = mode === "daily" ? "daily" : mode === "local" ? `local:${school}` : code ? `c:${code}` : "solo";
+  const school = params.get("school") || "", fieldPick = params.get("field") || "";
+  playKey = mode === "daily" ? "daily" : mode === "local" ? `local:${school}:${fieldPick}` : code ? `c:${code}` : "solo";
   try {
     let saved = null;
     try { saved = JSON.parse(store.game || "null"); } catch { /* ignore */ }
     view = saved && saved.key === playKey ? await api(`/api/games/${saved.id}`).catch(() => null) : null;
     if (!view || view.finished && !view.summary) view = null;
     if (!view) {
-      const body = mode === "daily" ? { mode: "daily" } : mode === "local" ? { mode: "local", school } : code ? { challenge: code } : {};
+      const body = mode === "daily" ? { mode: "daily" } : mode === "local" ? { mode: "local", school, field: fieldPick } : code ? { challenge: code } : {};
       view = await api("/api/games", { method: "POST", body });
       if (view.empty) { store.game = null; config.playableCount = 0; return home(); }
     }
@@ -307,7 +310,7 @@ function renderSummary(s) {
   shell(`<section class="result summary" aria-label="Final score">
     <div class="top" style="flex:0 0 auto"><div class="inner pts" style="color:#fff">
       <div class="kicker" style="color:var(--yellow);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px">${s.daily ? (s.daily.kind === "local" ? `Local daily` : `Daily #${s.daily.number}`) : "Game over"}</div>
-      <div class="big" id="ptsnum">0</div><div style="color:var(--ink-2);margin-top:6px">of ${fmt(s.max)} possible${s.loggedIn ? "" : " · sign up to earn niche bonuses"}</div>
+      <div class="big" id="ptsnum">0</div><div style="color:var(--ink-2);margin-top:6px">of ${fmt(s.max)} possible${s.loggedIn || s.daily ? "" : " · sign up to earn niche bonuses"}</div>
       ${extra.map(x => `<div class="extra">${esc(x)}</div>`).join("")}
     </div></div>
     <div class="bottom" style="flex:1 0 auto"><div class="inner">
