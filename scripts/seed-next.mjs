@@ -11,6 +11,7 @@ import { seedSql } from "./seed-sql.mjs";
 import { validateSeedRecord } from "../src/lib/profile.js";
 import { signalScore, isTech } from "../src/lib/signal.js";
 import { schoolsOf } from "../src/lib/schools.js";
+import { clubsOf } from "../src/lib/clubs.js";
 
 const args = process.argv.slice(2);
 const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
@@ -23,8 +24,12 @@ const ACCOUNT = process.env.CF_ACCOUNT_ID || "be843dda3784308eefdbce97caf68a7a";
 if (!existsSync(path)) { console.error(`No data at ${path}`); process.exit(2); }
 
 const rank = r => ({ um: schoolsOf(r).some(s => s.key === "university of michigan") ? 1 : 0, tech: isTech(r) ? 1 : 0, sig: signalScore(r) });
-const good = [], bad = [];
+// UMich-affiliated only (school or a UMich club). Pass --all to include everyone (PJ: keep UMich only for now).
+const umOnly = !args.includes("--all");
+const isUm = r => schoolsOf(r).some(s => s.key === "university of michigan") || clubsOf(r).length > 0;
+const good = [], bad = [], skippedNonUm = [];
 for (const r of JSON.parse(readFileSync(path, "utf8"))) {
+  if (umOnly && !isUm(r)) { skippedNonUm.push(r.id); continue; }
   const v = validateSeedRecord(r);
   if (v.errors?.length) { bad.push(`${r.id}: ${JSON.stringify(v.errors).slice(0, 120)}`); continue; }
   good.push({ ...v.value, consentAt: r.consentAt || "2026-12-02", _rank: rank(r) });
