@@ -692,7 +692,7 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
     <div id="import">
       <h1 style="margin:14px 0 4px;font-size:24px">Add yourself so friends can guess you</h1>
       <p class="sub">${lookup ? "Paste your LinkedIn link and we'll fill in your career steps. You check them before anything is public." : "Import your LinkedIn in about 30 seconds."} Friends see one career step at a time, and your name only after they guess.</p>
-      ${lookup ? `<div class="lookup"><label class="lbl" for="liurl">Your LinkedIn link</label><input id="liurl" type="url" inputmode="url" autocomplete="off" placeholder="linkedin.com/in/your-name"><button type="button" class="btn yellow big" id="lookup">Find my profile</button></div>` : ""}
+      ${lookup ? `<div class="lookup"><label class="lbl" for="liurl">Your LinkedIn link</label><input id="liurl" type="url" inputmode="url" autocomplete="off" placeholder="linkedin.com/in/your-name"><button type="button" class="btn yellow big" id="lookup">Add me to the game</button><p class="consent">Tapping this fetches <b>your own</b> public LinkedIn profile, once, to fill in your career steps. It never looks anyone else up, and nothing is public until you check the steps and tick the box. <button type="button" class="linkbtn" id="refetch" hidden>Fetch again</button></p></div>` : ""}
       <details class="alt" ${lookup ? "" : "open"}><summary class="linkbtn">${lookup ? "Or import a PDF instead" : "Import options"}</summary>
       <ol class="how3">
         <li>${ill.more}<span><b>1.</b> Open your profile, tap <b>More</b></span></li>
@@ -740,14 +740,17 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
   root.querySelector("#addstep").onclick = () => { if (steps.children.length >= 6) return toast("Up to 6 steps"); steps.insertAdjacentHTML("beforeend", stepRow({}, steps.children.length)); };
   const note = n => toast(n >= 3 ? `Found ${n} steps. Check them and join.` : n ? `Found ${n}. Add what's missing and join.` : "Couldn't read any steps. Paste your Experience section or type them in.");
   matchCard(root.querySelector("#matchcard"));
-  root.querySelector("#lookup")?.addEventListener("click", async e => {
+  const doLookup = async (e, refetch) => {
     const url = root.querySelector("#liurl").value.trim(); if (!url) return toast("Paste your LinkedIn link first");
-    const btn = e.target; btn.disabled = true; btn.textContent = "Finding you…"; started();
+    const btn = root.querySelector("#lookup"), label = btn.textContent; btn.disabled = true; btn.textContent = "Fetching your profile…"; started();
     try {
-      const r = await api("/api/auth/lookup", { method: "POST", body: { url: /^https?:\/\//i.test(url) ? url : `https://${url}` } });
-      note(show(r.rows, "scrape")); root.querySelector("#li").value = r.linkedinUrl || "";
-    } catch (err) { toast(err.message); btn.disabled = false; btn.textContent = "Find my profile"; }
-  });
+      const r = await api("/api/auth/lookup", { method: "POST", body: { url: /^https?:\/\//i.test(url) ? url : `https://${url}`, consent: true, refetch: refetch || undefined } });
+      note(show(r.rows, "scrape")); root.querySelector("#li").value = r.linkedinUrl || ""; const rf = root.querySelector("#refetch"); if (rf) rf.hidden = false;
+      btn.textContent = "Added. Check your steps below";
+    } catch (err) { toast(err.message); btn.disabled = false; btn.textContent = label; }
+  };
+  root.querySelector("#lookup")?.addEventListener("click", e => doLookup(e, false));
+  root.querySelector("#refetch")?.addEventListener("click", e => doLookup(e, true));
   root.querySelector("#openli").addEventListener("click", started);
   root.querySelector("#byhand").onclick = () => { started(); show([], "hand"); };
   root.querySelector("#readpaste").onclick = async () => {

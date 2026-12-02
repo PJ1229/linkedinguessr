@@ -273,7 +273,18 @@ export async function authLookup(request, env) {
   const b = await readJson(request, 1000).catch(() => ({}));
   const u = parseProfileUrl(b?.url);
   if (!u) return err(400, "Paste your profile link, like https://www.linkedin.com/in/your-name");
-  if (!(await rateLimit(env, `lookup:${a.id}`, 4, 86400))) return err(429, "That's enough lookups for today. Use the PDF import below instead.");
+  // Opt-in only (LinkedIn data rule, Dec 2 2026): the player's own explicit "Add me to the game" tap, for their own profile, once.
+  if (b?.consent !== true) return err(400, "Tap \"Add me to the game\" to let us fetch your own profile.");
+  // One fetch per account, ever. A second fetch only on the player's own "Fetch again" tap, at most once a day and 3 in total; failed lookups don't count.
+  const prior = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(created_at) AS last FROM scraper_usage WHERE account_id = ? AND ok = 1").bind(a.id).first();
+  if (prior?.n >= 1) {
+    if (b?.refetch !== true) return err(409, "We already fetched your profile. Tap \"Fetch again\" or use the PDF import below.");
+    if (prior.n >= 3) return err(429, "You've reached the fetch limit for your account. Use the PDF import below instead.");
+    if (prior.last && Date.now() - Date.parse(prior.last.replace(" ", "T") + "Z") < 86400000) return err(429, "You fetched a moment ago. Try again tomorrow or use the PDF import below.");
+  }
+  const attempts = await env.DB.prepare("SELECT COUNT(*) AS n FROM scraper_usage WHERE account_id = ?").bind(a.id).first();
+  if (attempts?.n >= 6) return err(429, "That's enough attempts for your account. Use the PDF import below instead.");
+  if (!(await rateLimit(env, `lookup:${a.id}`, 3, 86400))) return err(429, "That's enough attempts for today. Use the PDF import below instead.");
   const budget = await scraperBudget(env);
   if (!budget.ok) return err(429, "Automatic import is resting for now. Use the PDF import below instead.");
   // Reserve the estimated cost first so a burst can't overshoot the cap; settle to the real cost (or zero on a miss) afterwards.
@@ -283,8 +294,9 @@ export async function authLookup(request, env) {
   let res;
   try { res = await lookupProfile(env, u.url); }
   catch (e) { await settle(0, e.runId, false); return err(e.code === "notfound" ? 404 : 502, e.code === "notfound" ? "We couldn't find career steps on that profile (it may be private). Use the PDF import below instead." : "Automatic import didn't work. Use the PDF import below instead."); }
-  await settle(res.costUsd, res.runId, true);
-  if (!sameName(a.name, res.name)) return err(409, "That profile's name doesn't match your LinkedIn sign-in. Paste your own profile link.");
+  const mine = sameName(a.name, res.name);
+  await settle(res.costUsd, res.runId, mine); // a paid fetch of someone else's profile is logged as not ok: nothing is returned or kept, and it still counts toward the attempt limit
+  if (!mine) return err(409, "That profile's name doesn't match your LinkedIn sign-in. Paste your own profile link.");
   await env.DB.prepare("UPDATE accounts SET import_started_at = COALESCE(import_started_at, datetime('now')) WHERE id = ?").bind(a.id).run().catch(() => {});
   return json({ rows: res.rows, linkedinUrl: u.url });
 }

@@ -112,17 +112,17 @@ test("one-button lookup: off without a key; with a key it fills the preview but 
   const off = setup();
   await signIn(off.api, devon);
   assert.equal((await off.api("/api/config")).data.scraperLookup, false);
-  assert.equal((await off.api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/devon-aster" } })).status, 404);
+  assert.equal((await off.api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/devon-aster", consent: true } })).status, 404);
 
   const keyOnly = setup({ SCRAPER_API_KEY: "test-key-not-real" }); // LinkedIn data rule: a key alone does not switch it on
   await signIn(keyOnly.api, devon);
   assert.equal((await keyOnly.api("/api/config")).data.scraperLookup, false);
-  assert.equal((await keyOnly.api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/devon-aster" } })).status, 404);
+  assert.equal((await keyOnly.api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/devon-aster", consent: true } })).status, 404);
 
   const { DB, api } = setup({ SCRAPER_API_KEY: "test-key-not-real", SCRAPER_ENABLED: "1" });
   await signIn(api, nobody);
   assert.equal((await api("/api/config")).data.scraperLookup, true);
-  assert.equal((await api("/api/auth/lookup", { method: "POST", body: { url: "https://evil.example/in/x" } })).status, 400);
+  assert.equal((await api("/api/auth/lookup", { method: "POST", body: { url: "https://evil.example/in/x", consent: true } })).status, 400);
   const item = (first, last) => [{ firstName: first, lastName: last, experience: [
     { position: "Controls Engineer", companyName: "Rivian", startDate: { month: "Jan", year: 2023, text: "Jan 2023" }, endDate: { text: "Present" }, description: "Built things." },
     { position: "Engineering Intern", companyName: "Ford", startDate: { month: "Jun", year: 2021, text: "Jun 2021" }, endDate: { month: "Aug", year: 2021, text: "Aug 2021" } }],
@@ -137,25 +137,33 @@ test("one-button lookup: off without a key; with a key it fills the preview but 
   };
   try {
     globalThis.__first = "Someone"; globalThis.__last = "Else";
-    const wrong = await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/someone-else" } });
+    const wrong = await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/someone-else", consent: true } });
     assert.equal(wrong.status, 409); // not your profile: nothing returned
     assert.ok(!wrong.data.rows);
     globalThis.__first = "Zed"; globalThis.__last = "Quillfeather, MBA";
-    const ok = await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q/?utm=x" } });
+    const ok = await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q/?utm=x", consent: true } });
     assert.equal(ok.status, 200);
     assert.equal(ok.data.linkedinUrl, "https://www.linkedin.com/in/zed-q");
     assert.deepEqual(ok.data.rows.map(r => r.org), ["University of Michigan", "Ford", "Rivian"]); // earliest first
     assert.equal(ok.data.rows[2].when, "Jan 2023 – Present");
     assert.equal(auth, "Bearer test-key-not-real");
-    // the ledger recorded both paid lookups with the confirmed cost
-    const led = DB.raw.prepare("SELECT count(*) n, round(sum(cost_usd), 3) c FROM scraper_usage WHERE ok = 1").get();
-    assert.equal(led.n, 2); assert.equal(led.c, 0.008);
+    // the ledger recorded both paid lookups with the confirmed cost; only your own profile counts as the account's one fetch
+    const led = DB.raw.prepare("SELECT count(*) n, round(sum(cost_usd), 3) c, sum(ok) o FROM scraper_usage").get();
+    assert.equal(led.n, 2); assert.equal(led.c, 0.008); assert.equal(led.o, 1);
+    // opt-in and one fetch per account: no consent -> 400; a second fetch needs the player's own "Fetch again" tap, once a day, 3 ever
+    const calls0 = called;
+    assert.equal((await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q" } })).status, 400);
+    assert.equal((await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q", consent: true } })).status, 409);
+    assert.equal((await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q", consent: true, refetch: true } })).status, 429); // fetched moments ago
+    assert.equal(called, calls0, "none of those reached the provider");
+    DB.raw.prepare("UPDATE scraper_usage SET created_at = datetime('now', '-2 days')").run();
+    assert.equal((await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q", consent: true, refetch: true } })).status, 200);
   } finally { globalThis.fetch = real; }
   // lookup never publishes anything: still hidden until the consent tap
   assert.equal(DB.raw.prepare("SELECT status s FROM profiles WHERE source = 'signup'").get().s, "hidden");
 });
 
-test("spend caps: monthly $ cap and daily soft cap stop lookups before any provider call; per-account limit too", async () => {
+test("spend caps: monthly $ cap stops lookups before any provider call", async () => {
   const { DB, api } = setup({ SCRAPER_API_KEY: "k", SCRAPER_ENABLED: "1", SCRAPER_MONTHLY_CAP_USD: "0.02", SCRAPER_DAILY_CAP: "100" });
   await signIn(api, nobody);
   const real = globalThis.fetch; let calls = 0;
@@ -163,15 +171,14 @@ test("spend caps: monthly $ cap and daily soft cap stop lookups before any provi
     if (u.includes("/runs?")) return new Response(JSON.stringify({ data: { id: "r", status: "SUCCEEDED", defaultDatasetId: "d" } }));
     if (u.includes("/datasets/")) return new Response(JSON.stringify([{ firstName: "Zed", lastName: "Quillfeather", experience: [{ position: "A", companyName: "B", startDate: { year: 2020 }, endDate: { text: "Present" } }] }]));
     return new Response(JSON.stringify({ data: { usageTotalUsd: 0.004 } })); };
-  const go = () => api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q" } });
+  const body = { url: "https://www.linkedin.com/in/zed-q", consent: true };
   try {
-    for (let i = 0; i < 4; i++) assert.equal((await go()).status, 200); // $0.016 spent
-    assert.equal((await go()).status, 429); // per-account limit (4/day) hits first
+    assert.equal((await api("/api/auth/lookup", { method: "POST", body })).status, 200);
+    DB.raw.prepare("INSERT INTO scraper_usage (account_id, cost_usd, ok) VALUES ('other', 0.02, 1)").run(); // the month is now at the cap
     const before = calls;
-    DB.raw.prepare("INSERT INTO scraper_usage (account_id, cost_usd, ok) VALUES ('other', 0.004, 1)").run(); // someone else spends: month is now at the cap
     const api2 = client({ DB, ...ON, SCRAPER_API_KEY: "k", SCRAPER_ENABLED: "1", SCRAPER_MONTHLY_CAP_USD: "0.02", SCRAPER_DAILY_CAP: "100" });
     await signIn(api2, { ...nobody, sub: "li-n2" });
-    const capped = await api2("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q" } });
+    const capped = await api2("/api/auth/lookup", { method: "POST", body });
     assert.equal(capped.status, 429); assert.match(capped.data.error, /PDF/);
     assert.equal(calls, before, "no provider call once capped");
   } finally { globalThis.fetch = real; }
@@ -182,6 +189,6 @@ test("daily soft cap: a spike can't burn the month in a day", async () => {
   await signIn(api, nobody);
   for (let i = 0; i < 2; i++) DB.raw.prepare("INSERT INTO scraper_usage (account_id, cost_usd, ok) VALUES ('x', 0.004, 1)").run();
   const real = globalThis.fetch; let calls = 0; globalThis.fetch = async () => { calls++; throw new Error("must not be called"); };
-  try { const r = await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q" } }); assert.equal(r.status, 429); assert.equal(calls, 0); }
+  try { const r = await api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q", consent: true } }); assert.equal(r.status, 429); assert.equal(calls, 0); }
   finally { globalThis.fetch = real; }
 });
