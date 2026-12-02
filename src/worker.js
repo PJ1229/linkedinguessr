@@ -1,5 +1,6 @@
 // LinkedInGuessr API: Cloudflare Pages advanced-mode worker (_worker.js) with a D1 binding named DB.
 // Everything outside /api/* is a static asset served by env.ASSETS.
+import { scraperEnabled } from "./lib/scraper.js";
 import { validateProfileInput, LIMITS } from "./lib/profile.js";
 import { ORG_TYPES, FIELDS, SUGGESTED_TAGS } from "./lib/taxonomy.js";
 import { buildClueStats, makeRound, publicRound, applyGuess, buildSteps, shuffle, seeded, ROUNDS_PER_GAME } from "./lib/game.js";
@@ -224,7 +225,7 @@ async function getConfig(env) {
     playableCount: count, roundsPerGame: ROUNDS_PER_GAME, maxPoints: MAX_POINTS, choiceCap: CHOICE_CAP,
     orgTypes: ORG_TYPES, fields: FIELDS, suggestedTags: SUGGESTED_TAGS, limits: LIMITS,
     linkedinLogin: linkedinEnabled(env),
-    scraperLookup: !!env.SCRAPER_API_KEY,
+    scraperLookup: scraperEnabled(env),
     day: detroitDay(), dailyNumber: dailyNumber(detroitDay())
   });
 }

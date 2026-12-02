@@ -5,7 +5,8 @@ const MONTH = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, 
 const URL_RE = /^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/in\/([A-Za-z0-9\-_%]{3,100})\/?(?:[?#].*)?$/i;
 const clip = (s, n) => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 
-export const scraperEnabled = env => !!env.SCRAPER_API_KEY;
+// LinkedIn data rule (Dec 2 2026): off unless BOTH the key and SCRAPER_ENABLED=1 are set, and only after the owner's fresh explicit OK.
+export const scraperEnabled = env => !!env.SCRAPER_API_KEY && String(env.SCRAPER_ENABLED) === "1";
 
 export function parseProfileUrl(raw) {
   const m = String(raw || "").trim().match(URL_RE);

@@ -114,7 +114,12 @@ test("one-button lookup: off without a key; with a key it fills the preview but 
   assert.equal((await off.api("/api/config")).data.scraperLookup, false);
   assert.equal((await off.api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/devon-aster" } })).status, 404);
 
-  const { DB, api } = setup({ SCRAPER_API_KEY: "test-key-not-real" });
+  const keyOnly = setup({ SCRAPER_API_KEY: "test-key-not-real" }); // LinkedIn data rule: a key alone does not switch it on
+  await signIn(keyOnly.api, devon);
+  assert.equal((await keyOnly.api("/api/config")).data.scraperLookup, false);
+  assert.equal((await keyOnly.api("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/devon-aster" } })).status, 404);
+
+  const { DB, api } = setup({ SCRAPER_API_KEY: "test-key-not-real", SCRAPER_ENABLED: "1" });
   await signIn(api, nobody);
   assert.equal((await api("/api/config")).data.scraperLookup, true);
   assert.equal((await api("/api/auth/lookup", { method: "POST", body: { url: "https://evil.example/in/x" } })).status, 400);
@@ -151,7 +156,7 @@ test("one-button lookup: off without a key; with a key it fills the preview but 
 });
 
 test("spend caps: monthly $ cap and daily soft cap stop lookups before any provider call; per-account limit too", async () => {
-  const { DB, api } = setup({ SCRAPER_API_KEY: "k", SCRAPER_MONTHLY_CAP_USD: "0.02", SCRAPER_DAILY_CAP: "100" });
+  const { DB, api } = setup({ SCRAPER_API_KEY: "k", SCRAPER_ENABLED: "1", SCRAPER_MONTHLY_CAP_USD: "0.02", SCRAPER_DAILY_CAP: "100" });
   await signIn(api, nobody);
   const real = globalThis.fetch; let calls = 0;
   globalThis.fetch = async url => { calls++; const u = String(url);
@@ -164,7 +169,7 @@ test("spend caps: monthly $ cap and daily soft cap stop lookups before any provi
     assert.equal((await go()).status, 429); // per-account limit (4/day) hits first
     const before = calls;
     DB.raw.prepare("INSERT INTO scraper_usage (account_id, cost_usd, ok) VALUES ('other', 0.004, 1)").run(); // someone else spends: month is now at the cap
-    const api2 = client({ DB, ...ON, SCRAPER_API_KEY: "k", SCRAPER_MONTHLY_CAP_USD: "0.02", SCRAPER_DAILY_CAP: "100" });
+    const api2 = client({ DB, ...ON, SCRAPER_API_KEY: "k", SCRAPER_ENABLED: "1", SCRAPER_MONTHLY_CAP_USD: "0.02", SCRAPER_DAILY_CAP: "100" });
     await signIn(api2, { ...nobody, sub: "li-n2" });
     const capped = await api2("/api/auth/lookup", { method: "POST", body: { url: "https://www.linkedin.com/in/zed-q" } });
     assert.equal(capped.status, 429); assert.match(capped.data.error, /PDF/);
@@ -173,7 +178,7 @@ test("spend caps: monthly $ cap and daily soft cap stop lookups before any provi
 });
 
 test("daily soft cap: a spike can't burn the month in a day", async () => {
-  const { DB, api } = setup({ SCRAPER_API_KEY: "k", SCRAPER_DAILY_CAP: "2" });
+  const { DB, api } = setup({ SCRAPER_API_KEY: "k", SCRAPER_ENABLED: "1", SCRAPER_DAILY_CAP: "2" });
   await signIn(api, nobody);
   for (let i = 0; i < 2; i++) DB.raw.prepare("INSERT INTO scraper_usage (account_id, cost_usd, ok) VALUES ('x', 0.004, 1)").run();
   const real = globalThis.fetch; let calls = 0; globalThis.fetch = async () => { calls++; throw new Error("must not be called"); };
