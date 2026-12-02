@@ -225,9 +225,9 @@ async function signup(request, env) {
   const key = await clientKey(request, env);
   if (!(await rateLimit(env, `signup-try:${key}`, 30, 3600))) return err(429, "Too many attempts from this network. Try again in an hour.");
   const body = await readJson(request);
-  if (!(await verifyTurnstile(env, body.turnstileToken, request))) return err(400, "Please complete the human check.");
   const res = validateProfileInput(body);
   if (res.errors) return err(400, "Check your profile", { errors: res.errors });
+  if (!(await verifyTurnstile(env, body.turnstileToken, request))) return err(400, "Please complete the human check.", { turnstile: true });
   if (!(await rateLimit(env, `signup:${key}`, 5, 3600))) return err(429, "Too many sign-ups from this network. Try again in an hour.");
   const v = res.value;
   let invitedBy = null;

@@ -319,7 +319,7 @@ function showErrors(root, e) {
 let turnstileId = null;
 function mountTurnstile() {
   if (!config.turnstileSiteKey) return;
-  const render = () => { turnstileId = window.turnstile.render("#ts", { sitekey: config.turnstileSiteKey, theme: "light" }); };
+  const render = () => { turnstileId = window.turnstile.render("#ts", { sitekey: config.turnstileSiteKey, theme: "light", size: "flexible" }); };
   if (window.turnstile) return render();
   const s = document.createElement("script");
   s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"; s.async = true; s.onload = render;
@@ -344,7 +344,7 @@ function join(params) {
       const r = await api("/api/signup", { method: "POST", body });
       store.token = r.editToken; store.invite = null;
       joined(r);
-    } catch (err) { showErrors(root, err); if (turnstileId != null) window.turnstile.reset(turnstileId); btn.disabled = false; }
+    } catch (err) { showErrors(root, err); if (turnstileId != null && (err.data?.turnstile || err.status === 429)) window.turnstile.reset(turnstileId); btn.disabled = false; }
   });
 }
 
