@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Daily drip-seed: add the next N (default 20) people who are not in the production database yet.
-//   node scripts/seed-next.mjs [--refresh fx-001,fx-002] [--limit 20] [--data /workspace/linkedinguessr-data/connections.json] [--out /workspace/linkedinguessr-data/seed-next.js] [--dry]
+//   node scripts/seed-next.mjs [--refresh fx-001,fx-002] [--limit 20] [--clubs] [--data /workspace/linkedinguessr-data/connections.json] [--out /workspace/linkedinguessr-data/seed-next.js] [--dry]
 // Order is stable and deterministic: University of Michigan first, then tech/engineering people, then higher "signal"
 // (big tech / notable startups, research labs, founder roles, top internships, engineering/CS majors), then id.
 // Idempotent: the generated JS looks at the ids already in D1 (any status, including removed) when it RUNS and only inserts ids it
@@ -26,10 +26,12 @@ if (!existsSync(path)) { console.error(`No data at ${path}`); process.exit(2); }
 const rank = r => ({ um: schoolsOf(r).some(s => s.key === "university of michigan") ? 1 : 0, tech: isTech(r) ? 1 : 0, sig: signalScore(r) });
 // UMich-affiliated only (school or a UMich club). Pass --all to include everyone (PJ: keep UMich only for now).
 const umOnly = !args.includes("--all");
+const clubsOnly = args.includes("--clubs"); // only people on a club page (Shift, V1, TEK)
 const isUm = r => schoolsOf(r).some(s => s.key === "university of michigan") || clubsOf(r).length > 0;
 const good = [], bad = [], skippedNonUm = [];
 for (const r of JSON.parse(readFileSync(path, "utf8"))) {
   if (umOnly && !isUm(r)) { skippedNonUm.push(r.id); continue; }
+  if (clubsOnly && !clubsOf(r).length) continue;
   const v = validateSeedRecord(r);
   if (v.errors?.length) { bad.push(`${r.id}: ${JSON.stringify(v.errors).slice(0, 120)}`); continue; }
   good.push({ ...v.value, consentAt: r.consentAt || "2026-12-02", _rank: rank(r) });
