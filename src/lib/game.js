@@ -35,28 +35,37 @@ const VAGUE_ORG = /^(self[- ]?employed|freelance|confidential|stealth|independen
 const FOUNDER = /\b(founder|co-?founder|ceo|chief executive|president|owner|director|head of|vp|vice president|principal|lead)\b/i;
 const isSchoolClue = c => /\b(b\.?s\.?|b\.?a\.?|bachelor|master|m\.?s\.?|ph\.?d|doctor|degree|diploma|high school|academy|school)\b/i.test(c.title) || /\b(universit|college|institute|school|academy)\b/i.test(c.org || "") && !/\b(intern|research|assistant|engineer|manager|founder|president|director|lead|tutor|coordinator|analyst)\b/i.test(c.title);
 
-// Indices of p.clues in reveal order. Bucket-shared clues (the school of a Local daily) and plain education go last.
-export function rankClues(p, { stats = null, bucketSchool = null, famous = false } = {}) {
+// Difficulty ramp. Every clue gets a specificity score (org/title rarity across the whole DB, recency, founder/lead roles, descriptions);
+// generic jobs, plain education and anything the whole bucket shares (its school, its club) are demoted.
+//   clue 1  = the 2nd most specific usable clue: identifying for anyone who knows the person (rare org/title, with dates), never the single giveaway,
+//             and never below the rarity FLOOR (if the runner-up is too generic we lead with the best one instead).
+//   clue 2+ = the giveaway, then the rest by descending specificity; bucket-shared and school clues last, then field, tags, bio.
+// Niche picks (x1.5+) start with clues 1 and 2 already open.
+export const CLUE_FLOOR = 2.0;
+export function rankClues(p, { stats = null, bucketSchool = null, bucketOrgs = null, debug = null } = {}) {
   const n = p.clues.length;
   const idf = (m, k) => stats && k ? Math.log((stats.N + 1) / ((m.get(k) || 0) + 1)) : 0;
+  const shared = c => (bucketSchool && c.org && schoolKey(c.org) === bucketSchool) || (bucketOrgs && c.org && [...bucketOrgs].some(b => key(c.org).split(" ").includes(b) || key(c.org).includes(b)));
   const scored = p.clues.map((c, i) => {
-    let sc = 0.65 * idf(stats?.org || new Map(), key(c.org)) + 0.35 * idf(stats?.title || new Map(), key(c.title));
-    if (!c.org || VAGUE_ORG.test(c.org.trim())) sc = idf(stats?.title || new Map(), key(c.title));
-    if (LOWSKILL.test(c.title)) sc -= 1.4;
+    const spec = !c.org || VAGUE_ORG.test(c.org.trim()) ? idf(stats?.title || new Map(), key(c.title)) : 0.65 * idf(stats?.org || new Map(), key(c.org)) + 0.35 * idf(stats?.title || new Map(), key(c.title));
+    let sc = spec;
     const recency = n - 1 - i; // 0 = most recent
     sc += recency === 0 ? 0.9 : recency === 1 ? 0.45 : 0;
     if (FOUNDER.test(c.title)) sc += 0.8;
-    if (GENERIC_TITLE.test(c.title.trim())) sc -= 0.7;
     if (c.desc) sc += 0.3;
+    const low = GENERIC_TITLE.test(c.title.trim()) || LOWSKILL.test(c.title);
+    if (low) sc -= 1.4;
     const school = isSchoolClue(c);
     if (school) sc -= 1.6;
-    if (bucketSchool && c.org && schoolKey(c.org) === bucketSchool) sc -= 10; // everyone in this bucket has it: last
-    return { i, sc };
+    const sh = !!shared(c);
+    if (sh) sc -= 10; // everyone in this bucket has it: last
+    return { i, sc, spec, usable: !low && !school && !sh && !!c.org && spec >= CLUE_FLOOR - 0.8 };
   });
   scored.sort((a, b) => b.sc - a.sc || b.i - a.i);
-  const order = scored.map(x => x.i);
-  // Well-known people: don't open with the giveaway, lead with the second most telling clue.
-  if (famous && order.length >= 4) [order[0], order[1]] = [order[1], order[0]];
+  const usable = scored.filter(x => x.usable && x.sc >= CLUE_FLOOR);
+  const lead = usable.length >= 2 ? usable[1] : usable[0] || scored[0];
+  const order = [lead.i, ...scored.filter(x => x !== lead).map(x => x.i)];
+  if (debug) debug.push(...scored.map(x => ({ ...x, lead: x === lead })));
   return order;
 }
 
@@ -71,10 +80,10 @@ export function buildSteps(p, order = null) {
 }
 
 // Hidden state for one round. `pool` = the other active profiles, used for the 3 decoy name choices.
-export function makeRound(p, { pool = [], rnd = Math.random, degree = null, loggedIn = false, multiplier: fixedMultiplier = null, niche: fixedNiche = null, stats = null, bucketSchool = null, daily = false } = {}) {
+export function makeRound(p, { pool = [], rnd = Math.random, degree = null, loggedIn = false, multiplier: fixedMultiplier = null, niche: fixedNiche = null, stats = null, bucketSchool = null, bucketOrgs = null, daily = false } = {}) {
   // Order is frozen with the round so clues never shuffle mid-game. Dailies: well-known picks open mid-specific, niche picks open sharp and with two clues.
   const mult = fixedMultiplier ?? nicheMultiplier(degree, loggedIn);
-  const order = rankClues(p, { stats, bucketSchool, famous: daily && mult < 1.15 });
+  const order = rankClues(p, { stats, bucketSchool, bucketOrgs });
   const total = buildSteps(p, order).length;
   const start = daily && mult >= 1.5 && p.clues.length >= 3 ? 2 : 1;
   const decoys = shuffle(pool.filter(o => o.id !== p.id && o.displayName !== p.displayName), rnd).slice(0, 3);

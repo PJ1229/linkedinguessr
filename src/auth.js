@@ -176,10 +176,10 @@ export async function authJoin(request, env) {
   const res = validateProfileInput({ ...body, displayName: body.displayName || prof?.display_name }, { requireField: false, strictName: false });
   if (res.errors) return err(400, "Check your profile", { errors: res.errors });
   const v = res.value;
-  await env.DB.prepare(`UPDATE profiles SET display_name = ?, full_name = ?, linkedin_url = ?, clues = ?, bio = ?, tags = ?, field = ?, current_role = ?, seniority = ?, pivot = ?,
+  await env.DB.prepare(`UPDATE profiles SET display_name = ?, full_name = ?, linkedin_url = ?, clues = ?, bio = ?, tags = ?, field = ?, current_role = ?, seniority = ?, pivot = ?, clubs = ?,
       status = 'active', consent_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`)
     .bind(v.displayName, safeFullName(a.name) || v.displayName, v.linkedinUrl, JSON.stringify(v.clues), v.bio, JSON.stringify(v.tags), v.field,
-      v.clues[v.clues.length - 1].title, v.seniority, v.pivot ? 1 : 0, a.profile_id).run();
+      v.clues[v.clues.length - 1].title, v.seniority, v.pivot ? 1 : 0, JSON.stringify(v.clubs || []), a.profile_id).run();
   await env.DB.prepare("UPDATE accounts SET published_at = COALESCE(published_at, datetime('now')) WHERE id = ?").bind(a.id).run().catch(() => {});
   return json({ ok: true });
 }

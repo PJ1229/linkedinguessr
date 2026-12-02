@@ -340,3 +340,11 @@ canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: bloc
 .verdict .fixed mark{background:rgba(254,205,25,.35);color:inherit;border-radius:4px;padding:0 4px;font-weight:700}
 
 .clue .when{margin:2px 0 0;font-size:13px;font-weight:600;color:#6e6e73;font-variant-numeric:tabular-nums}
+
+.clubrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;margin:14px 0 0}
+.clubrow>span{font-size:13px;font-weight:700;color:#6e6e73;letter-spacing:.04em;text-transform:uppercase}
+.clubchip{background:#f2f2f7;color:#1d1d1f;text-decoration:none;font-weight:600;padding:8px 14px;border-radius:999px}
+.clubkick{color:var(--yellow);font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;margin:0 0 4px}
+.clubpick{display:flex;flex-wrap:wrap;gap:8px}
+.clubpick label{display:inline-flex;align-items:center;gap:6px;padding:10px 14px;border-radius:999px;background:#f2f2f7;font-weight:600;cursor:pointer}
+.clubpick input{width:18px;height:18px}

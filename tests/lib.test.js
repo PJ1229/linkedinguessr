@@ -169,16 +169,17 @@ test("clue order: rare org first, bucket school and plain education last, order 
   const me = mkP("me", [["B.S., Computer Engineering", "University of Michigan", "2021 – 2025"], ["Software Engineering Intern", "Google", "Summer 2024"], ["Hardware Intern", "Ford", "2023"], ["Founding Engineer", "Tiny Robotics Co", "2025 – Present"]]);
   const stats = buildClueStats([...crowd, me]);
   const order = rankClues(me, { stats, bucketSchool: "university of michigan" });
-  assert.equal(order[0], 3);            // rare, current, founder-ish role leads
+  assert.equal(order[0], 2);            // clue 1: identifying (rare org, dated) but not the single giveaway
+  assert.equal(order[1], 3);            // clue 2: the giveaway
   assert.equal(order[order.length - 1], 0); // the school everyone in the bucket shares comes last
   const r = makeRound(me, { stats, bucketSchool: "university of michigan", daily: true, multiplier: 1.6 });
   assert.equal(r.revealed, 2);          // niche picks open with two clues
   const pub = publicRound(r, me, { index: 0, total: 5, score: 0 });
-  assert.equal(pub.steps[0].title, "Founding Engineer");
-  assert.equal(pub.steps[0].when, "2025 – Present");
+  assert.equal(pub.steps[0].title, "Hardware Intern");
+  assert.equal(pub.steps[1].title, "Founding Engineer");
+  assert.equal(pub.steps[1].when, "2025 – Present");
   const famous = makeRound(me, { stats, daily: true, multiplier: 1 });
-  assert.equal(famous.revealed, 1);
-  assert.notEqual(famous.order[0], order[0]); // well-known picks open mid-specific
+  assert.equal(famous.revealed, 1);      // well-known picks open with one clue
 });
 
 test("fuzzy names: typos, accents, nicknames, unique last name, did-you-mean", () => {
