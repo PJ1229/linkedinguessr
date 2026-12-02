@@ -6,7 +6,7 @@ const NICK_GROUPS = [
   ["anthony", "tony"], ["benjamin", "ben", "benji", "benny"], ["catherine", "katherine", "kathryn", "kate", "katie", "kat", "cathy", "kathy"],
   ["charles", "charlie", "chuck", "chas"], ["christopher", "chris", "topher"], ["christina", "christine", "chris", "tina"],
   ["daniel", "dan", "danny"], ["david", "dave", "davey"], ["dominic", "dominick", "dom"], ["edward", "ed", "eddie", "ted", "teddy"],
-  ["eleanor", "ellie", "nora", "elle"], ["elizabeth", "liz", "beth", "lizzie", "eliza", "betty", "ellie"], ["emily", "em", "emmy", "emmie"],
+  ["eleanor", "ellie", "nora", "elle"], ["eliana", "ellie"], ["elizabeth", "liz", "beth", "lizzie", "eliza", "betty", "ellie"], ["emily", "em", "emmy", "emmie"],
   ["emma", "em", "emmy", "emmie"], ["eric", "erik", "ricky"], ["gabriel", "gabe", "gabi"], ["gabriella", "gabby", "gabi", "ella"],
   ["isabel", "isabella", "isabelle", "izzy", "bella", "belle", "izzie"], ["jacob", "jake", "jack"], ["james", "jim", "jimmy", "jamie", "jay"],
   ["jaeeun", "jae", "jaeun"], ["jennifer", "jen", "jenny", "jenn"], ["jessica", "jess", "jessie"], ["john", "jon", "johnny", "jack"],
