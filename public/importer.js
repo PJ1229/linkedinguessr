@@ -211,3 +211,6 @@ export async function pdfToLines(file, lib = null) {
   }
   return lines.filter(l => !isFooter(l));
 }
+
+// Years in a role or school, for display only (stored values stay numbers): anything under a year, including 0 from a short stint, reads "<1 yr".
+export const fmtYears = y => (y == null || y === "" || Number.isNaN(Number(y)) ? "" : Number(y) < 1 ? "<1 yr" : `${Number(y)} yr${Number(y) === 1 ? "" : "s"}`);
