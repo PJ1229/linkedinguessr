@@ -214,3 +214,17 @@ Bachelor of Science - BS, Computer Science
 Aug 2024 – May 2028`, NOW);
   assert.deepEqual(paste.map(r => r.when), ["Jul 2022 – Aug 2024", "Aug 2024 – May 2028"]);
 });
+
+test("fmtYears: under a year (including 0 from a short stint) reads <1 yr; numbers are untouched", async () => {
+  const { fmtYears } = await import("../public/importer.js");
+  assert.equal(fmtYears(0), "<1 yr");
+  assert.equal(fmtYears(0.5), "<1 yr");
+  assert.equal(fmtYears(1), "1 yr");
+  assert.equal(fmtYears(1.5), "1.5 yrs");
+  assert.equal(fmtYears(4), "4 yrs");
+  assert.equal(fmtYears("2"), "2 yrs");
+  assert.equal(fmtYears(null), "");
+  assert.equal(fmtYears(undefined), "");
+  assert.equal(fmtYears(NaN), "");
+  assert.equal(fmtYears(""), "");
+});

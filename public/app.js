@@ -1,4 +1,5 @@
 // LinkedInGuessr client. Plain ES modules, no build step.
+import { fmtYears } from "/importer.js";
 const $app = document.getElementById("app");
 const store = {
   get token() { return localStorage.getItem("lg_token"); },
@@ -14,7 +15,7 @@ let account = undefined; // undefined = not loaded yet, null = guest
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = n => Math.round(n).toLocaleString("en-US");
 const initials = name => String(name || "?").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
-const yrs = y => (y == null || Number.isNaN(y) ? "" : y === 0 ? "<1 yr" : `${y} yr${y === 1 ? "" : "s"}`);
+const yrs = fmtYears;
 
 async function api(path, { method = "GET", body } = {}) {
   const headers = { "content-type": "application/json" };
@@ -493,7 +494,7 @@ function stepRow(c = {}, i = 0) {
   return `<div class="step" data-i="${i}" data-desc="${esc(c.desc || "")}" data-when="${esc(c.when || "")}">
     <input type="text" class="t" maxlength="80" placeholder="Title, e.g. Line Cook" value="${esc(c.title || "")}" aria-label="Step ${i + 1} title">
     <input type="text" class="og" maxlength="100" placeholder="Organization name, e.g. The Michigan Daily" value="${esc(c.org || "")}" aria-label="Step ${i + 1} organization name">
-    <input type="number" class="y" min="0" max="50" step="0.5" placeholder="Yrs" value="${c.years ?? ""}" aria-label="Step ${i + 1} years">
+    <label class="yw"><input type="number" class="y" inputmode="decimal" min="0" max="50" step="0.5" placeholder="0" value="${c.years ?? ""}" aria-label="Step ${i + 1} years in this role"><span aria-hidden="true">yrs</span></label>
     <button type="button" class="iconbtn rm" aria-label="Remove step ${i + 1}">×</button></div>`;
 }
 
