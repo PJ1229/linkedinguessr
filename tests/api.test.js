@@ -188,6 +188,9 @@ test("Local Daily: same-school people first, public figures from that school nex
   assert.equal(g.summary.daily.rank, 1); assert.equal(g.summary.daily.board.length, 1);
   assert.deepEqual(Object.keys(g.summary.daily.board[0]).sort(), ["name", "rank", "score", "you"]);
   assert.equal(g.summary.daily.board[0].name, "Guest"); assert.equal(g.summary.daily.board[0].you, true);
+  // home social proof counts every daily finished today (here one local daily), but the global board stays at zero
+  const after = (await api("/api/daily")).data;
+  assert.equal(after.playedToday, 1); assert.equal(after.players, 0);
 });
 
 test("stumped stats accrue for real (non-fixture) profiles and show after enough plays", async () => {
