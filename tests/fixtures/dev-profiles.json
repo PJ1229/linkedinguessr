@@ -1,0 +1,302 @@
+[
+ {
+  "id": "dev-001",
+  "devFixture": true,
+  "displayName": "Fixture A.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Line Cook",
+    "orgType": "restaurant",
+    "years": 3
+   },
+   {
+    "order": 2,
+    "title": "Sous Chef",
+    "orgType": "fine-dining restaurant",
+    "years": 2
+   },
+   {
+    "order": 3,
+    "title": "Data Science Bootcamp Student",
+    "orgType": "coding bootcamp",
+    "years": 1
+   },
+   {
+    "order": 4,
+    "title": "Data Scientist",
+    "orgType": "tech startup",
+    "years": 2
+   }
+  ],
+  "bio": "Dev test fixture. Not a real person; never served in production.",
+  "tags": [
+   "food",
+   "data"
+  ],
+  "field": "Engineering & Tech",
+  "seniority": "mid",
+  "pivot": true
+ },
+ {
+  "id": "dev-002",
+  "devFixture": true,
+  "displayName": "Fixture B.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Mechanical Engineering Student",
+    "orgType": "state university",
+    "years": 4
+   },
+   {
+    "order": 2,
+    "title": "Engineering Intern",
+    "orgType": "auto supplier",
+    "years": 1
+   },
+   {
+    "order": 3,
+    "title": "Controls Engineer",
+    "orgType": "automaker",
+    "years": 3
+   }
+  ],
+  "bio": "Dev test fixture. Not a real person; never served in production.",
+  "tags": [
+   "engineering",
+   "automotive"
+  ],
+  "field": "Engineering & Tech",
+  "seniority": "early",
+  "pivot": false
+ },
+ {
+  "id": "dev-003",
+  "devFixture": true,
+  "displayName": "Fixture C.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Production Assistant",
+    "orgType": "production company",
+    "years": 2
+   },
+   {
+    "order": 2,
+    "title": "Assistant Editor",
+    "orgType": "post-production house",
+    "years": 3
+   },
+   {
+    "order": 3,
+    "title": "Video Editor",
+    "orgType": "streaming platform",
+    "years": 4
+   },
+   {
+    "order": 4,
+    "title": "Post-Production Supervisor",
+    "orgType": "major film studio",
+    "years": 5
+   }
+  ],
+  "bio": "Dev test fixture. Not a real person; never served in production.",
+  "tags": [
+   "film",
+   "creative"
+  ],
+  "field": "Creative & Film",
+  "seniority": "mid",
+  "pivot": false
+ },
+ {
+  "id": "dev-004",
+  "devFixture": true,
+  "displayName": "Fixture D.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Minor League Pitcher",
+    "orgType": "minor league team",
+    "years": 5
+   },
+   {
+    "order": 2,
+    "title": "Assistant Coach",
+    "orgType": "college athletics program",
+    "years": 3
+   },
+   {
+    "order": 3,
+    "title": "High School Teacher",
+    "orgType": "public high school",
+    "years": 6
+   }
+  ],
+  "bio": "Dev test fixture. Not a real person; never served in production.",
+  "tags": [
+   "sports",
+   "education"
+  ],
+  "field": "Education",
+  "seniority": "mid",
+  "pivot": true
+ },
+ {
+  "id": "dev-005",
+  "devFixture": true,
+  "displayName": "Fixture E.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Biology Student",
+    "orgType": "research university",
+    "years": 4
+   },
+   {
+    "order": 2,
+    "title": "Research Assistant",
+    "orgType": "research lab",
+    "years": 2
+   },
+   {
+    "order": 3,
+    "title": "Registered Nurse",
+    "orgType": "hospital",
+    "years": 5
+   },
+   {
+    "order": 4,
+    "title": "Nurse Practitioner",
+    "orgType": "community clinic",
+    "years": 3
+   }
+  ],
+  "bio": "Dev test fixture. Not a real person; never served in production.",
+  "tags": [
+   "healthcare",
+   "science"
+  ],
+  "field": "Healthcare & Science",
+  "seniority": "mid",
+  "pivot": false
+ },
+ {
+  "id": "dev-006",
+  "devFixture": true,
+  "displayName": "Fixture F.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Analyst",
+    "orgType": "investment bank",
+    "years": 2
+   },
+   {
+    "order": 2,
+    "title": "Associate",
+    "orgType": "private equity firm",
+    "years": 3
+   },
+   {
+    "order": 3,
+    "title": "Vice President",
+    "orgType": "private equity firm",
+    "years": 4
+   },
+   {
+    "order": 4,
+    "title": "Founder",
+    "orgType": "farm",
+    "years": 2
+   }
+  ],
+  "bio": "Dev test fixture. Not a real person; never served in production.",
+  "tags": [
+   "finance",
+   "food"
+  ],
+  "field": "Food & Hospitality",
+  "seniority": "late",
+  "pivot": true
+ },
+ {
+  "id": "dev-007",
+  "devFixture": true,
+  "displayName": "Fixture G.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Computer Science Student",
+    "orgType": "state university",
+    "years": 3
+   },
+   {
+    "order": 2,
+    "title": "Teaching Assistant",
+    "orgType": "state university",
+    "years": 1
+   },
+   {
+    "order": 3,
+    "title": "Software Engineering Intern",
+    "orgType": "big tech",
+    "years": 1
+   }
+  ],
+  "bio": "Dev test fixture. Not a real person; never served in production.",
+  "tags": [
+   "student",
+   "software"
+  ],
+  "field": "Student",
+  "seniority": "student",
+  "pivot": false
+ },
+ {
+  "id": "dev-008",
+  "devFixture": true,
+  "displayName": "Fixture H.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Paralegal",
+    "orgType": "law firm",
+    "years": 2
+   },
+   {
+    "order": 2,
+    "title": "Attorney",
+    "orgType": "public defender's office",
+    "years": 6
+   },
+   {
+    "order": 3,
+    "title": "Policy Advisor",
+    "orgType": "state government",
+    "years": 4
+   },
+   {
+    "order": 4,
+    "title": "City Council Member",
+    "orgType": "city government",
+    "years": 3
+   },
+   {
+    "order": 5,
+    "title": "Executive Director",
+    "orgType": "nonprofit",
+    "years": 5
+   }
+  ],
+  "bio": "Dev test fixture. Not a real person; never served in production.",
+  "tags": [
+   "law",
+   "government"
+  ],
+  "field": "Law & Public Service",
+  "seniority": "late",
+  "pivot": false
+ }
+]

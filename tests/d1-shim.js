@@ -1,0 +1,22 @@
+// Minimal D1 stand-in over node:sqlite for tests.
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+
+class Stmt {
+  constructor(db, sql, args = []) { this.db = db; this.sql = sql; this.args = args; }
+  bind(...args) { return new Stmt(this.db, this.sql, args); }
+  async first(col) { const r = this.db.prepare(this.sql).get(...this.args); return r ? (col ? r[col] : { ...r }) : null; }
+  async all() { return { results: this.db.prepare(this.sql).all(...this.args).map(r => ({ ...r })) }; }
+  async run() { const r = this.db.prepare(this.sql).run(...this.args); return { meta: { changes: r.changes } }; }
+}
+
+export function makeD1() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+  return {
+    raw: db,
+    prepare: sql => new Stmt(db, sql),
+    batch: async stmts => { const out = []; for (const s of stmts) out.push(await s.run()); return out; },
+    exec: async sql => db.exec(sql)
+  };
+}

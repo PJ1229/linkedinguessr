@@ -1,0 +1,12 @@
+// Local dev only: apply migrations and load the clearly-marked dev fixtures into the LOCAL D1.
+// Fixtures are only visible when the worker runs with ENVIRONMENT=dev and are never sent to production.
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { seedSql } from "./seed-sql.mjs";
+
+const fixtures = JSON.parse(readFileSync(new URL("../tests/fixtures/dev-profiles.json", import.meta.url)));
+mkdirSync(".wrangler", { recursive: true });
+writeFileSync(".wrangler/dev-fixtures.sql", seedSql(fixtures, "fixture").join("\n"));
+const run = file => execFileSync("npx", ["wrangler", "d1", "execute", "linkedinguessr", "--local", "--file", file], { stdio: "inherit" });
+run("migrations/0001_init.sql");
+run(".wrangler/dev-fixtures.sql");

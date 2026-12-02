@@ -1,42 +1,120 @@
-# linkedinguessr
+# LinkedInGuessr
 
-The repository for **Past Lives**, a consent-first social game where you guess people from anonymized career paths. This repository ships a fictional, local-first MVP; no seed profile represents a real person. It is not affiliated with or integrated with LinkedIn.
+A GeoGuessr-style game about careers. Each round shows someone's career path one clue at a time, earliest first. Guess what they do now, the field they're in, or their next move. Fewer clues, more points.
 
-## Screenshot placeholder
-Add an approved gameplay screenshot here before launch.
+**Live:** https://linkedinguessr.pages.dev
 
-## Product principles
-- Consent before participation: people approve their data, clues, bio, and photo settings and can remove themselves.
-- No scraping, LinkedIn integration claims, private activity data, exact location, age, graduation year, contact details, or direct profile links.
-- Active identities stay hidden until a round resolves.
+Not affiliated with LinkedIn. Nothing here scrapes LinkedIn.
 
-## Architecture
-Next.js App Router renders routes and UI. `lib/scoring.ts` owns pure game scoring; `lib/repository.ts` is the replaceable data boundary. The local repository uses fictional `lib/seed.ts`; a future server-only Supabase repository must implement the same interface and call protected RPCs.
+## Consent first
+
+- Every profile in the game is a real person who agreed to be in it: people who sign up on the site, and connections who gave the owner permission (the seed).
+- During a round, players only see job titles, organization *types* (never company names) and years. The name, bio and optional LinkedIn link show after the guess.
+- Every round result has an **"Is this you? Remove me"** link. The profile leaves the game immediately; the owner then removes it for good or restores it.
+- Sign-ups get a private edit link to edit or delete their profile at any time.
+- Real profile data never goes in this repo. The seed lives outside it (`/workspace/linkedinguessr-data/connections.json` on the build box) and is loaded straight into D1.
+- `tests/fixtures/dev-profiles.json` holds clearly marked, made-up **dev fixtures** for local development and tests only. The worker never serves `source = 'fixture'` rows unless `ENVIRONMENT=dev`, and the build refuses to ship any file that looks like profile data.
+
+## How it plays
+
+- 5 rounds a game. Each round is one of: **Current role** (guess the last step), **Next move** (guess the step after the clues shown) or **Field**.
+- Answer by **typing** (fuzzy matched: abbreviations like "sr swe", typos and synonyms count) or by **picking** one of four choices.
+- **Scoring** follows GeoGuessr: up to **5,000 points** a round. Each extra clue costs `5000 / clues available`. Typed answers earn up to 100%, picked choices up to 80%. Close typed answers earn partial credit; a wrong choice from the right field earns 25%.
+- **Niche bonus:** signed-up players earn ×1 for 1st connections, ×1.5 for 2nd and ×2 for 3rd+ or anyone outside their network. Logged-out players get base points.
+- **Connection degree** comes from an invite graph. Every sign-up gets an invite link; whoever joins through it is a 1st-degree connection. Seeded connections are 1st-degree to the owner's profile (see "Owner" below). Degrees are a breadth-first search over those edges.
+- A round result screen with an animated points bar, then a final summary with a per-round breakdown and a share card (image + emoji text).
 
 ## Stack
-Next.js, TypeScript, Tailwind CSS, Lucide icons, Zod, Supabase (auth/Postgres/RLS), Vitest, and Vercel.
 
-## Local setup
+- **Cloudflare Pages** (free tier), direct upload, no Git connection.
+- **Pages advanced-mode worker** (`src/worker.js` → `dist/_worker.js`) for `/api/*`; everything else is static (`public/`).
+- **D1** (`linkedinguessr`, binding `DB`) for profiles, games, removal requests and rate limits.
+- **Turnstile** on sign-up, plus per-network rate limits (hashed IP) and strict length limits.
+- Vanilla JS + CSS, system font (SF Pro on Apple devices). No framework, one dev dependency (esbuild).
+
+## Run it locally
+
+Needs Node 22.5+ (for `node:sqlite` in tests) and Wrangler (`npx wrangler`).
+
 ```bash
-cp .env.example .env.local
 npm install
-npm run dev
+npm run check          # validate fixtures + unit/API tests + build
+npm run dev            # build, load migrations + dev fixtures into LOCAL D1, serve on http://localhost:8788
 ```
-Open `http://localhost:3000`. Run checks with `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`.
 
-## Environment variables
-`NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are browser-safe project values. `SUPABASE_SERVICE_ROLE_KEY` is server-only and must never be exposed or committed.
+`npm run dev` sets `ENVIRONMENT=dev`, which is the only way fixtures are visible.
 
-## Supabase
-Create a project, configure `.env.local`, then apply `supabase/migrations/202610070001_initial_schema.sql` with the Supabase CLI or SQL editor. The schema enables RLS and intentionally exposes no deck/candidate table query to browser clients. Use only server RPCs for active game flow; see `docs/handoff-plan.md`.
+## Data schema
 
-The initial local demo data lives in `lib/seed.ts`; it is fictional and does not need database seeding. `supabase/seed.sql` is a safe placeholder for future local-auth seeds.
+One JSON array. Same shape as PJ's original spec, with optional extras:
 
-## Deploy to Vercel
-Import the GitHub repository, add the two public Supabase values and server-only service key, apply production migrations, then deploy. Confirm active-round network responses contain only rendered clue fields before launch.
+```jsonc
+{
+  "id": "fx-001",                       // required, like fx-###
+  "displayName": "Maya R.",             // required; first name + last initial (sign-ups must use this form)
+  "fullName": "Maya Rodriguez",         // optional, seed only: shown at the reveal instead of displayName
+  "linkedinUrl": "https://www.linkedin.com/in/maya-r", // optional; shown as a button at the reveal
+  "clues": [                            // 3–6 steps, earliest first, order = 1..n
+    { "order": 1, "title": "Line Cook", "orgType": "restaurant", "years": 3 },
+    { "order": 2, "title": "Data Science Bootcamp Student", "orgType": "coding bootcamp", "years": 1 },
+    { "order": 3, "title": "Data Scientist", "orgType": "tech startup", "years": 2 }
+  ],
+  "bio": "Short, no links (≤280 chars)",
+  "tags": ["food", "data"],             // ≤8 lowercase words
+  "field": "Engineering & Tech",        // optional; else derived from tags. One of src/lib/taxonomy.js FIELDS
+  "currentRole": "Data Scientist",      // optional; defaults to the last clue's title
+  "seniority": "mid",                   // optional: student | early | mid | late
+  "pivot": true                         // optional: surprising career change
+}
+```
 
-## Contributing
-Read [CONTRIBUTING.md](CONTRIBUTING.md), open an issue first for substantial changes, and never contribute personal career data or credentials.
+`orgType` is always a category from `ORG_TYPES` in `src/lib/taxonomy.js` (sign-ups pick from that list). Real company names are rejected (`src/lib/companies.js`).
+
+### Validate a seed
+
+```bash
+npm run validate                                   # /workspace/linkedinguessr-data/connections.json
+node scripts/validate-seed.mjs path/to/file.json   # any file
+```
+
+It prints the field mix, seniority mix, pivot share and clue counts, and fails on schema errors, duplicates, fixtures in the seed, or company names in an `orgType` or title.
+
+## Deploy
+
+Direct upload through the Cloudflare API (the same stage → upload → deploy pattern as Job Stats). Account `be843dda3784308eefdbce97caf68a7a`, project `linkedinguessr`.
+
+1. `scripts/deploy.sh stage` builds `dist/` and hashes the assets.
+2. With the Cloudflare MCP `execute` tool, `GET /accounts/<acct>/pages/projects/linkedinguessr/upload-token` and write the result to a file.
+3. `CF_PAGES_UPLOAD_JWT_FILE=<file> scripts/deploy.sh upload`, then delete the file.
+4. `scripts/deploy.sh deploy-js main` (or `preview`) writes `.cf-stage/deploy-main.js`; run it with the MCP `execute` tool (`code: "$file:<path>"`). Every deployment must include `_worker.js` and `_routes.json` (the script always does).
+5. Check `curl https://linkedinguessr.pages.dev/api/config`.
+
+Project settings (already set, both environments): D1 binding `DB → linkedinguessr (12a333bf-0f4d-4a65-a28f-ceef4623e0b9)`, secrets `RATE_SALT`, `TURNSTILE_SECRET`, and `TURNSTILE_SITE_KEY`. Preview and production share the one D1 database. No secrets live in this repo.
+
+Schema changes: add a file under `migrations/` and run it with the D1 query API (or `npx wrangler d1 execute linkedinguessr --remote --file ...`).
+
+## Loading the real seed
+
+```bash
+node scripts/seed-d1.mjs                 # validates, then writes /workspace/linkedinguessr-data/seed-d1.js
+```
+
+Run that file with the MCP `execute` tool, then delete it. Upserts never bring back anyone who was removed or has a pending removal request.
+
+## Admin
+
+`node scripts/admin-sql.mjs <command>` prints the SQL to run against D1:
+
+- `removals`: open removal requests
+- `remove <id>`: remove for good (wipes the data, keeps a tombstone so a re-seed skips them)
+- `restore <id>`: put a profile back after a mistaken request
+- `set-owner <profileId>`: mark the owner's sign-up so seeded connections count as their 1st-degree connections
+- `stats`: counts by source and status
+
+## Tests
+
+`npm test` runs unit tests (fuzzy matching, scoring, graph, validation) and API tests that drive the real worker against an in-memory SQLite stand-in for D1: a full game, sign-ups with invite chains and degree multipliers, removal requests, edits, deletion, rate limits and the cross-origin guard.
 
 ## License
+
 MIT. See [LICENSE](LICENSE).
