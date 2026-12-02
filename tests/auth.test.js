@@ -156,6 +156,7 @@ test("invite circle: decks start from your circle and the public pool fills the 
   const raj_ = client(env); await signIn(raj_, { sub: "li-raj", name: "Raj Patel", given_name: "Raj", family_name: "Patel" }, mayaInvite);
   await raj_("/api/auth/join", { method: "POST", body: profileBody({ displayName: "Raj P." }) });
   const rajInvite = (await raj_("/api/auth/me")).data.account.inviteCode;
+  assert.deepEqual((await maya_("/api/auth/me")).data.account.invited, { count: 1, initials: ["R.P."] }, "invite tally is a count plus initials, never names");
   const cy = (await guest("/api/signup", { method: "POST", body: { ...profileBody({ displayName: "Cy C." }), invite: rajInvite }, ip: "198.51.100.7" })).data;
   assert.ok(cy.id);
   const invitedBy = id => DB.raw.prepare("SELECT invited_by FROM profiles WHERE id = ?").get(id).invited_by;
@@ -239,4 +240,30 @@ test("a guest profile can be linked to a LinkedIn account; deleting removes acco
   assert.equal(DB.raw.prepare("SELECT count(*) n FROM accounts").get().n, 0);
   assert.equal(DB.raw.prepare("SELECT count(*) n FROM sessions").get().n, 0);
   assert.equal(DB.raw.prepare("SELECT count(*) n FROM profiles WHERE id = ?").get(guestP.id).n, 0);
+});
+
+test("streak freeze: banked on day 7, spent server-side on exactly one missed day, week dots show it", async () => {
+  const DB = makeD1();
+  for (const s of seedSql(fixtures, "fixture")) DB.raw.exec(s);
+  for (const s of figuresSql()) DB.raw.exec(s);
+  const api = client({ DB, ...ON }); await signIn(api, maya);
+  const play = async () => {
+    let v = (await api("/api/games", { method: "POST", body: { mode: "daily" } })).data;
+    for (let i = 0; i < 5; i++) { await api(`/api/games/${v.gameId}/giveup`, { method: "POST" }); v = (await api(`/api/games/${v.gameId}/next`, { method: "POST" })).data; }
+    return v.summary.daily.streak;
+  };
+  const today = (await api("/api/daily")).data.day;
+  const ago = n => new Date(Date.parse(today + "T12:00:00Z") - n * 86400000).toISOString().slice(0, 10);
+  const set = (last, streak, freezes) => DB.raw.prepare("UPDATE accounts SET last_daily = ?, streak = ?, best_streak = ?, freezes = ?, played_days = '', frozen_days = ''").run(last, streak, streak, freezes);
+  set(ago(1), 6, 0);
+  let r = await play(); assert.equal(r.streak, 7); assert.equal(r.earned, true); assert.equal(r.freezes, 1);
+  assert.equal((await api("/api/auth/me")).data.account.freezes, 1);
+  set(ago(2), 3, 1);                                   // missed yesterday, one freeze banked
+  assert.equal((await api("/api/auth/me")).data.account.streak, 3, "the streak is still alive until you play");
+  r = await play(); assert.equal(r.streak, 4); assert.equal(r.usedFreeze, true); assert.equal(r.freezes, 0);
+  assert.equal(r.week.at(-2).state, "frozen"); assert.equal(r.week.at(-1).state, "played");
+  set(ago(2), 3, 0);                                   // no freeze: the streak resets
+  assert.equal((await play()).streak, 1);
+  set(ago(3), 3, 1);                                   // two days missed: a freeze can't cover it
+  r = await play(); assert.equal(r.streak, 1); assert.equal(r.freezes, 1);
 });

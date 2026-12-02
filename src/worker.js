@@ -479,6 +479,12 @@ async function getChallenge(env, code) {
   return json({ creatorScore: ch.creator_score, rounds: JSON.parse(ch.ids).length });
 }
 
+// Today's finished club dailies: { shift: { players, avg }, ... }. Real numbers only.
+async function clubsToday(env, day) {
+  const rows = (await env.DB.prepare("SELECT day, count(*) n, avg(score) a FROM daily_results WHERE day LIKE ? GROUP BY day").bind(`${day}:club:%`).all()).results || [];
+  return Object.fromEntries(rows.map(r => [r.day.slice(`${day}:club:`.length), { players: r.n, avg: Math.round(r.a) }]));
+}
+
 async function getDaily(request, env) {
   const day = detroitDay();
   const t = await env.DB.prepare("SELECT count(*) n FROM daily_results WHERE day = ?").bind(day).first();
@@ -488,7 +494,9 @@ async function getDaily(request, env) {
   const mine = player ? schoolsOf(player) : [];
   const schools = await schoolsIndex(env);
   const people = await activeProfiles(env);
-  const clubs = CLUBS.map(c => ({ key: c.key, name: c.name, short: c.short, pitch: c.pitch, members: people.filter(p => clubsOf(p).includes(c.key)).length }));
+  // Club vs club today: how many finished that club's daily and their average (real numbers; clubs nobody played yet have none).
+  const today = await clubsToday(env, day);
+  const clubs = CLUBS.map(c => ({ key: c.key, name: c.name, short: c.short, pitch: c.pitch, members: people.filter(p => clubsOf(p).includes(c.key)).length, today: today[c.key] || null }));
   return json({ day, clubs, number: dailyNumber(day), players: t.n, playedToday: all?.n || 0, title: "Top tech people", figures: (await activeFigures(env)).length,
     local: { mine, schools, loggedIn: !!player, mineField: player?.clues?.length ? fieldBucket(player) : null, fields: BUCKETS, defaults: { school: UMICH, field: "tech" } } });
 }
@@ -502,7 +510,9 @@ async function clubInfo(env, key) {
   const top = (await env.DB.prepare(`SELECT d.score, p.display_name AS name FROM daily_results d JOIN games g ON g.id = d.game_id LEFT JOIN profiles p ON p.id = g.player_id
     WHERE d.day = ? ORDER BY d.score DESC, d.rowid ASC LIMIT 5`).bind(scope).all()).results || [];
   const n = (await env.DB.prepare("SELECT count(*) n FROM daily_results WHERE day = ?").bind(scope).first())?.n || 0;
-  return json({ club: { key: club.key, name: club.name, short: club.short, pitch: club.pitch }, members, players: n, board: top.map((r, i) => ({ rank: i + 1, name: r.name || "Guest", score: r.score })), number: dailyNumber(day) });
+  const today = await clubsToday(env, day);
+  const vs = CLUBS.map(c => ({ key: c.key, short: c.short, today: today[c.key] || null }));
+  return json({ club: { key: club.key, name: club.name, short: club.short, pitch: club.pitch }, vs, members, players: n, board: top.map((r, i) => ({ rank: i + 1, name: r.name || "Guest", score: r.score })), number: dailyNumber(day) });
 }
 
 async function signup(request, env) {

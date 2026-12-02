@@ -7,7 +7,8 @@ export function rankLine(d) {
   if (n === 1) return "First player today";
   const rank = Number(d.rank);
   if (n < 10 || !Number.isFinite(rank) || rank < 1) return Number.isFinite(rank) && rank >= 1 ? `#${rank} of ${n} players so far` : `${n} players so far`;
-  return `Top ${Math.max(1, Math.round((rank / n) * 100))}% of today's players`;
+  const top = Math.max(1, Math.round((rank / n) * 100));
+  return top <= 50 ? `Top ${top}% of today's players` : `#${rank} of ${n} players today`;   // "Top 90%" is no brag: say the plain rank instead
 }
 
 // Home page line: how many people have played a daily today (any daily), or an honest invitation when nobody has.
@@ -27,3 +28,12 @@ export function firstGameCard(store) {
     return Number(store.getItem("lg_games") || 0) <= 1;
   } catch { return false; }
 }
+
+// Club vs club: clubs that someone finished today's daily for, best average first, then the ones nobody has played yet. Counts and averages are real; no minimum is faked.
+export function clubStanding(clubs) {
+  const played = (clubs || []).filter(c => c.today?.players > 0).sort((a, b) => b.today.avg - a.today.avg || b.today.players - a.today.players);
+  return { ranked: played, idle: (clubs || []).filter(c => !(c.today?.players > 0)) };
+}
+
+// "A.M. · J.K." style: the invite tally shows initials only.
+export const inviteLine = inv => !inv || !inv.count ? "No one has joined through your link yet." : `${inv.count} friend${inv.count === 1 ? "" : "s"} joined through your link${inv.initials?.length ? `: ${inv.initials.join(" · ")}` : ""}`;

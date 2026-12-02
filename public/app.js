@@ -1,6 +1,7 @@
 // LinkedInGuessr client. Plain ES modules, no build step.
 import { fmtYears, clueBadge, yearsFromWhen } from "/importer.js";
-import { rankLine, socialProof, untilMidnightDetroit, firstGameCard } from "/growth.js";
+import { rankLine, socialProof, untilMidnightDetroit, firstGameCard, clubStanding, inviteLine } from "/growth.js";
+import { weekDots, FREEZE_EVERY } from "/streak.js";
 const $app = document.getElementById("app");
 const store = {
   get token() { return localStorage.getItem("lg_token"); },
@@ -65,11 +66,30 @@ const streakStore = {
     if (first) streak = s.last === this.dayBefore(day) ? streak + 1 : 1;
     const scores = { ...(s.scores || {}) };
     if (isGlobal && scores[day] == null) scores[day] = score;
-    const next = { last: day, streak, best: Math.max(s.best || 0, streak), scores };
+    const days = [...new Set([...(s.days || []), day])].sort().slice(-14);
+    const next = { last: day, streak, best: Math.max(s.best || 0, streak), scores, days };
     this.write(next); return next;
   },
-  current(day) { const s = this.read(); const alive = s.last === day || s.last === this.dayBefore(day); return { streak: alive ? s.streak || 0 : 0, today: s.scores?.[day] ?? null, best: s.best || 0 }; }
+  current(day) { const s = this.read(); const alive = s.last === day || s.last === this.dayBefore(day); return { streak: alive ? s.streak || 0 : 0, today: s.scores?.[day] ?? null, best: s.best || 0, days: s.days || [], last: s.last }; }
 };
+
+// Seven dots (played / freeze-covered / missed / today) plus one line about the freeze. Guests see dots too; freezes need an account because they live on the server.
+function weekDotsHtml(week, streak, sr, signedIn) {
+  const L = d => "SMTWTFS"[new Date(d + "T12:00:00Z").getUTCDay()];
+  const dots = week.map(w => `<span class="wd ${w.state}" title="${esc(w.day)}${w.state === "frozen" ? " (freeze)" : ""}">${w.state === "frozen" ? "❄️" : L(w.day)}</span>`).join("");
+  const note = sr?.usedFreeze ? "❄️ Your streak freeze saved yesterday" : sr?.earned ? "❄️ You earned a streak freeze: it covers one missed day"
+    : signedIn ? (sr?.freezes ? "❄️ Streak freeze ready: it covers one missed day" : `Streak freeze at ${(Math.floor(streak / FREEZE_EVERY) + 1) * FREEZE_EVERY} days`)
+    : "Sign in to bank a streak freeze";
+  return `<div class="week" aria-label="Last 7 days">${dots}</div><div class="wnote">${esc(note)}</div>`;
+}
+
+// Club vs club today (real averages and counts), or just the club links until someone has played.
+function clubBoardHtml(clubs, mine) {
+  if (!clubs.length) return "";
+  const { ranked, idle } = clubStanding(clubs);
+  if (!ranked.length) return `<p class="clubs">UMich clubs: ${clubs.map(c => `<a href="#/club/${esc(c.key)}">${esc(c.name)}</a>`).join(" · ")}</p>`;
+  return `<section class="board clubvs" aria-label="Club vs club today"><h2>Club vs club · today</h2><ol>${ranked.map((c, i) => `<li class="${c.key === mine ? "you" : ""}"><span class="rk">${i + 1}</span><a class="nm" href="#/club/${esc(c.key)}">${esc(c.short || c.name)}</a><span class="avg"><b>${fmt(c.today.avg)}</b> avg · ${c.today.players} played</span></li>`).join("")}${idle.map(c => `<li class="idle"><span class="rk">–</span><a class="nm" href="#/club/${esc(c.key)}">${esc(c.short || c.name)}</a><span class="avg">no one yet</span></li>`).join("")}</ol></section>`;
+}
 
 // ---------------- home ----------------
 // Two ways to play: For You (your own profile decides who you get) and one Daily. Clubs are links (/c/shift), not modes.
@@ -89,12 +109,12 @@ async function home() {
     <p>Read a career one clue at a time and name the person. Fewer clues, more points.</p>
     ${n ? `<div class="row stack"><a class="btn yellow big" id="foryou" href="#/play?mode=foryou">Play For You</a><span class="cta-sub">${esc(sub)}</span>
       <a class="btn ghost" id="daily" href="#/play?mode=daily">Today's Daily #${config.dailyNumber}${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a></div>
-    <p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's daily to keep it"}` : ""}</p>
+    <p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's daily to keep it"}${account?.freezes ? " · ❄️ freeze ready" : ""}` : ""}</p>
     <p class="proof"><b>${esc(socialProof(daily?.playedToday ?? 0))}</b> · new daily in <span id="cdh">${untilNextDaily()}</span></p>`
       : `<div class="empty"><b>The deck is being set up.</b><br>Add your profile and you'll be in the first games.</div>`}
     ${!ready && !account && config.linkedinLogin ? `<p class="soft"><a href="${esc(loginUrl())}">Sign in with LinkedIn</a> to unlock For You. Guests can play the Daily right away.</p>` : ""}
     ${account && !ready ? `<p class="soft"><a href="#/me">Add your career steps</a> to unlock For You.</p>` : ""}
-    ${clubs.length ? `<p class="clubs">UMich clubs: ${clubs.map(c => `<a href="#/club/${esc(c.key)}">${esc(c.name)}</a>`).join(" · ")}</p>` : ""}
+    ${clubBoardHtml(clubs)}
     </section>
     <p class="foot">${n ? `${fmt(n)} people in the deck · ` : ""}${store.token ? `<a href="#/me">Your profile</a>` : `<a href="#/join">Add your profile</a>`} · <a href="#/privacy">Privacy</a> · Not affiliated with LinkedIn.</p>
   </main>`);
@@ -348,13 +368,15 @@ function renderSummary(s) {
   lastGameId = view?.gameId || lastGameId;
   store.game = null;
   const pct = s.max ? s.score / s.max : 0;
-  let streakLine = "", streakN = 0;
+  let streakLine = "", streakN = 0, weekHtml = "";
   try { if (!s.__counted) { localStorage.setItem("lg_games", String(Number(localStorage.getItem("lg_games") || 0) + 1)); s.__counted = true; } } catch { /* private mode */ }
   if (s.daily) {
     const st = streakStore.record(s.daily.day, s.score, s.daily.kind !== "local");
-    streakN = (s.daily.kind !== "local" && s.daily.streak?.streak) || st.streak;
+    const sr = account ? s.daily.streak : null;   // signed in: the server's streak, freezes and week are the truth
+    streakN = sr?.streak || st.streak;
     streakLine = `🔥 ${streakN}-day streak`;
-    if (account && s.daily.streak) account.streak = s.daily.streak.streak;
+    if (account && sr) { account.streak = sr.streak; account.freezes = sr.freezes; account.week = sr.week; }
+    weekHtml = weekDotsHtml(sr?.week || weekDots(s.daily.day, st.days.join(","), "", s.daily.day, st.streak), streakN, sr, !!account);
   }
   const extra = [
     s.daily ? [s.daily.kind === "local" ? `Local daily · ${s.daily.label}` : "", rankLine(s.daily)].filter(Boolean).join(" · ") : "",
@@ -367,6 +389,7 @@ function renderSummary(s) {
       <div class="kicker" style="color:var(--yellow);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px">${s.mode === "foryou" ? "For you" : s.daily ? (s.daily.club ? `${esc(s.daily.label)} daily` : `Daily #${s.daily.number}`) : "Game over"}</div>
       <div class="big" id="ptsnum">0</div><div style="color:var(--ink-2);margin-top:6px">of ${fmt(s.max)} possible${s.loggedIn || s.daily ? "" : " · sign up to earn niche bonuses"}</div>
       ${extra.map(x => `<div class="extra">${esc(x)}</div>`).join("")}
+      ${weekHtml}
     </div></div>
     <div class="bottom" style="flex:1 0 auto"><div class="inner">
       <div class="bar"><i id="bar-base"></i></div>
@@ -379,7 +402,7 @@ function renderSummary(s) {
       ${s.daily ? dailyExtras(s) : ""}
       ${!account && config.linkedinLogin ? `<div class="promo"><b>Keep your streak and bring friends in.</b><span>Sign in with LinkedIn in one tap to save streaks, get your invite link, and play people from your circle.</span><a class="btn yellow" href="${esc(loginUrl())}">Sign in with LinkedIn</a></div>` : ""}
       ${s.daily ? `<p class="sub tiny" style="text-align:center">${s.daily.kind === "local" ? "" : "Come back tomorrow for a new Daily and keep your streak. "}The challenge link has no names in it: friends play the same five people and see your score to beat.</p>` : `<a class="btn yellow wide" href="#/play?mode=daily" id="todaycta">Play today's Daily #${config.dailyNumber} · Top tech people</a>`}
-      ${account?.inviteCode ? `<div class="promo"><b>Bring friends into your circle</b><span>People who join through your link earn you a niche bonus: ×1.5 for 2nd connections, ×2 for 3rd and beyond.</span><div class="copy"><input type="text" readonly value="${esc(inviteLink(account.inviteCode))}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(inviteLink(account.inviteCode))}">Copy</button></div></div>` : ""}
+      ${account?.inviteCode ? `<div class="promo"><b>Bring friends into your circle</b><span>People who join through your link earn you a niche bonus: ×1.5 for 2nd connections, ×2 for 3rd and beyond.</span><span class="tally"><b>${esc(inviteLine(account.invited))}</b></span><div class="copy"><input type="text" readonly value="${esc(inviteLink(account.inviteCode))}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(inviteLink(account.inviteCode))}">Copy</button></div></div>` : ""}
       ${firstGameCard(localStorage) ? `<div class="promo clubcard" id="clubcard"><b>Challenge your club</b><span>Send today's five to your club or group chat. The link has no names in it.</span><div class="row"><button class="btn yellow" id="clubgo">Challenge them</button><button class="btn secondary" id="clubskip">Skip</button></div></div>` : ""}
       <div class="row"><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
       <div class="actbar"><button class="btn yellow" id="share">${s.daily ? "Share &amp; challenge friends" : "Share"}</button>${s.daily ? "" : `<button class="btn" id="challenge">Challenge a friend</button>`}</div>
@@ -868,6 +891,7 @@ async function clubPage(key) {
     <div class="row"><a class="btn yellow" id="clubgo" href="#/play?mode=local&club=${esc(c.key)}">Play today's ${esc(c.short)} daily</a><a class="btn ghost" href="#/play?mode=foryou&club=${esc(c.key)}">For You in ${esc(c.short)}</a></div>
     <p class="soft"><a href="#/join">I'm in ${esc(c.short)}: add me</a></p>
     <p class="soft">${d.members ? `${d.members} ${esc(c.short)} member${d.members === 1 ? " is" : "s are"} in the deck. ` : ""}Add your profile and tick ${esc(c.name)} to join the deck.</p>
+    ${clubBoardHtml(d.vs || [], c.key)}
     ${rows ? `<section class="board" aria-label="Today's leaderboard"><h2>Today · ${esc(c.name)}</h2><ol>${rows}</ol></section>` : `<p class="soft">Be the first on today's ${esc(c.short)} board.</p>`}
     </section><p class="foot"><a href="#/">All dailies</a> · <a href="#/privacy">Privacy</a> · Not affiliated with LinkedIn.</p></main>`);
   document.getElementById("clubgo").addEventListener("click", () => { store.game = null; });
