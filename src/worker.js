@@ -6,6 +6,7 @@ import { buildClueStats, makeRound, publicRound, applyGuess, buildSteps, shuffle
 import { suggest, didYouMean, firstNameCounts, lastNameCounts } from "./lib/names.js";
 import { schoolsOf, schoolKey } from "./lib/schools.js";
 import { CLUBS, getClub, clubsOf } from "./lib/clubs.js";
+import { rankForYou, myOrgKeys } from "./lib/foryou.js";
 const UMICH = "university of michigan";
 import { popularity, isTech, composeDaily, dailyMultiplier, dailyLabel, fieldBucket, bucketLabel, BUCKETS } from "./lib/signal.js";
 import { buildAdjacency, degreesFrom } from "./lib/graph.js";
@@ -147,7 +148,7 @@ function revealPayload(p, r, stats) {
       linkedinUrl: p.linkedinUrl || null, sourceUrl: p.sourceUrl || null, sourceLabel: p.sourceLabel || null, bio: p.bio, tags: p.tags, field: p.field,
       clues: p.clues.map(c => ({ ...c }))
     },
-    result: r.result, stats, niche: { multiplier: r.multiplier, label: r.niche, degree: r.degree }
+    result: r.result, stats, why: r.why || null, niche: { multiplier: r.multiplier, label: r.niche, degree: r.degree }
   };
 }
 
@@ -207,7 +208,7 @@ async function summary(env, g) {
     const rank = ((await env.DB.prepare("SELECT count(*) n FROM daily_results WHERE day = ? AND score > ?").bind(scope, s.score).first())?.n || 0) + 1;
     out.daily.rank = rank;
     out.daily.board = top.map((r, i) => ({ rank: i + 1, name: r.name || "Guest", score: r.score, you: r.game_id === g.id }));
-    if ((s.daily.kind || "global") === "global") { const st = await recordDaily(env, g.player_id, day); if (st) out.daily.streak = st; }
+    { const st = await recordDaily(env, g.player_id, day); if (st) out.daily.streak = st; } // any daily keeps the streak
   }
   if (s.challenge) out.challenge = { code: s.challenge, creatorScore: s.challengeScore };
   if (s.challengeCode) out.challengeCode = s.challengeCode;
@@ -268,8 +269,27 @@ async function startGame(request, env) {
   if (!all.length) return json({ empty: true, message: "No profiles yet. Be the first to add yours." }, 200);
 
   const state = { rounds: [], current: 0, score: 0, finished: false, loggedIn: !!player, mode: "solo" };
-  let picks, decoyPool = all;
-  if (body.mode === "daily") {
+  let picks, decoyPool = all, forYouWhy = null, bucketKeys = null;
+  // One Daily: your school + field when we know them (signed in with a profile, or an old shared link names them), otherwise the global one.
+  if (body.mode === "daily" && !body.club) {
+    const sch = body.school ? schoolKey(String(body.school).toLowerCase().slice(0, 80)) : player?.clues?.length ? schoolsOf(player)[0]?.key : null;
+    if (sch) body = { mode: "local", school: sch, field: body.field || (player?.clues?.length ? fieldBucket(player) : "tech") };
+  }
+  if (body.mode === "foryou") {
+    // For You: the five closest to the player's own profile (employer > club > school+field > field). Needs an imported, published profile.
+    if (!player || player.status !== "active" || !player.clues?.length) return json({ needProfile: true, signedIn: !!player }, 200);
+    const club = body.club ? getClub(body.club) : null;
+    let pool = all;
+    if (club) { const m = all.filter(p => clubsOf(p).includes(club.key)); if (m.length >= ROUNDS_PER_GAME) pool = m; }
+    const ranked = rankForYou(player, pool);
+    const top = shuffle(ranked.filter(r => r.score > 0).slice(0, 14));
+    const rest = shuffle(ranked.filter(r => r.score <= 0).slice(0, 20));
+    const chosen = [...top, ...rest].slice(0, ROUNDS_PER_GAME).sort((a, b) => b.score - a.score);
+    picks = chosen.map(c => c.p);
+    forYouWhy = new Map(chosen.map(c => [c.p.id, c.why]));
+    bucketKeys = myOrgKeys(player);
+    state.mode = "foryou"; state.forYou = { club: club?.key || null };
+  } else if (body.mode === "daily") {
     const figures = await activeFigures(env);
     if (!figures.length) return err(503, "Today's daily isn't ready yet.");
     const deck = await dailyDeck(env, "global", figures.map(f => ({ id: f.id, pop: popularity(f), tech: 1 })), "global");
@@ -344,14 +364,17 @@ async function startGame(request, env) {
   }
   if (!picks.length) return json({ empty: true, message: "No profiles yet. Be the first to add yours." }, 200);
 
-  const isDaily = state.mode === "daily"; // dailies are the same for everyone: the niche bonus comes from how well known the person is, not from who you know
+  const isDaily = state.mode === "daily";
+  const isForYou = state.mode === "foryou"; // dailies are the same for everyone: the niche bonus comes from how well known the person is, not from who you know
   const degrees = player && !isDaily ? await degreesForPlayer(env, player.id) : new Map();
   const stats = buildClueStats([...all, ...(await activeFigures(env))]); // how rare each org/title is: rare clues go first
   const bucketSchool = isDaily && state.daily.kind === "local" ? state.daily.school : null;
   const bucketOrgs = isDaily && state.daily.club ? getClub(state.daily.club)?.demote : null;
   state.rounds = picks.map(p => {
     if (isDaily) { const m = state.daily.mult?.[p.id] ?? dailyMultiplier(popularity(p)); return makeRound(p, { pool: decoyPool, multiplier: m, niche: dailyLabel(m), daily: true, stats, bucketSchool, bucketOrgs }); }
-    return makeRound(p, { pool: decoyPool, degree: player ? degrees.get(p.id) ?? null : null, loggedIn: !!player, stats });
+    const rd = makeRound(p, { pool: decoyPool, degree: player ? degrees.get(p.id) ?? null : null, loggedIn: !!player, stats, bucketOrgs: isForYou ? bucketKeys : null });
+    if (isForYou && forYouWhy?.get(p.id)) rd.why = forYouWhy.get(p.id);
+    return rd;
   });
   const id = randomToken(16);
   await env.DB.prepare("INSERT INTO games (id, player_id, state) VALUES (?, ?, ?)").bind(id, player?.id || null, JSON.stringify(state)).run();
