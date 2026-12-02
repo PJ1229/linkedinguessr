@@ -175,7 +175,7 @@ button { cursor: pointer; border: 0; }
 @media (min-width: 700px) { .modal { place-items: center; } }
 
 .toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); z-index: 60; background: #1d1d1f; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 14px; box-shadow: var(--shadow); }
-canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: block; margin: 18px auto 0; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
+canvas.share { width: 100%; max-width: 200px; border-radius: 18px; display: block; margin: 18px auto 0; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
 
 /* ---------- mobile ---------- */
 @media (max-width: 640px) {
@@ -368,3 +368,9 @@ details.alt>summary{cursor:pointer}
 .consent{display:block;margin:2px 0 0;padding:10px 12px;border-radius:12px;background:#f1f5f9;font-size:13px;line-height:1.5;color:#52606d}.consent .linkbtn{margin-left:6px}
 
 .clue .yrs.dates{font-size:12px;font-variant-numeric:tabular-nums}
+
+/* results: Share/Challenge stay on screen while the table scrolls; home social proof; club card */
+.actbar{position:sticky;bottom:0;z-index:5;display:flex;gap:10px;margin:14px -20px calc(-26px - var(--safe-b));padding:12px 20px calc(12px + var(--safe-b));background:linear-gradient(to bottom,rgba(255,255,255,0),var(--card) 28%);}
+.actbar .btn{flex:1}
+.clubcard .row{margin-top:2px}
+.proof{margin:2px 0 0;text-align:center;font-size:14px;color:var(--ink-2)}.proof b{color:inherit;font-variant-numeric:tabular-nums}

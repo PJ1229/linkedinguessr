@@ -482,12 +482,14 @@ async function getChallenge(env, code) {
 async function getDaily(request, env) {
   const day = detroitDay();
   const t = await env.DB.prepare("SELECT count(*) n FROM daily_results WHERE day = ?").bind(day).first();
+  // Everyone who finished any of today's dailies (global, local, club): the real number the home page shows.
+  const all = await env.DB.prepare("SELECT count(*) n FROM daily_results WHERE day = ? OR day LIKE ?").bind(day, `${day}:%`).first();
   const player = await currentPlayer(request, env);
   const mine = player ? schoolsOf(player) : [];
   const schools = await schoolsIndex(env);
   const people = await activeProfiles(env);
   const clubs = CLUBS.map(c => ({ key: c.key, name: c.name, short: c.short, pitch: c.pitch, members: people.filter(p => clubsOf(p).includes(c.key)).length }));
-  return json({ day, clubs, number: dailyNumber(day), players: t.n, title: "Top tech people", figures: (await activeFigures(env)).length,
+  return json({ day, clubs, number: dailyNumber(day), players: t.n, playedToday: all?.n || 0, title: "Top tech people", figures: (await activeFigures(env)).length,
     local: { mine, schools, loggedIn: !!player, mineField: player?.clues?.length ? fieldBucket(player) : null, fields: BUCKETS, defaults: { school: UMICH, field: "tech" } } });
 }
 

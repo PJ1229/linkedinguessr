@@ -1,5 +1,6 @@
 // LinkedInGuessr client. Plain ES modules, no build step.
 import { fmtYears, clueBadge, yearsFromWhen } from "/importer.js";
+import { rankLine, socialProof, untilMidnightDetroit, firstGameCard } from "/growth.js";
 const $app = document.getElementById("app");
 const store = {
   get token() { return localStorage.getItem("lg_token"); },
@@ -88,7 +89,8 @@ async function home() {
     <p>Read a career one clue at a time and name the person. Fewer clues, more points.</p>
     ${n ? `<div class="row stack"><a class="btn yellow big" id="foryou" href="#/play?mode=foryou">Play For You</a><span class="cta-sub">${esc(sub)}</span>
       <a class="btn ghost" id="daily" href="#/play?mode=daily">Today's Daily #${config.dailyNumber}${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a></div>
-    <p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's daily to keep it"}` : ""}</p>`
+    <p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's daily to keep it"}` : ""}</p>
+    <p class="proof"><b>${esc(socialProof(daily?.playedToday ?? 0))}</b> · new daily in <span id="cdh">${untilNextDaily()}</span></p>`
       : `<div class="empty"><b>The deck is being set up.</b><br>Add your profile and you'll be in the first games.</div>`}
     ${!ready && !account && config.linkedinLogin ? `<p class="soft"><a href="${esc(loginUrl())}">Sign in with LinkedIn</a> to unlock For You. Guests can play the Daily right away.</p>` : ""}
     ${account && !ready ? `<p class="soft"><a href="#/me">Add your career steps</a> to unlock For You.</p>` : ""}
@@ -98,6 +100,8 @@ async function home() {
   </main>`);
   document.getElementById("foryou")?.addEventListener("click", () => { store.game = null; });
   document.getElementById("daily")?.addEventListener("click", () => { store.game = null; });
+  const tick = () => { const el = document.getElementById("cdh"); if (!el) return; el.textContent = untilNextDaily(); setTimeout(tick, 1000); };
+  tick();
 }
 
 // "Is this you?": the server found exactly one confident name match in the pool. One tap links it (read-only) and turns on For You. Never automatic.
@@ -344,14 +348,16 @@ function renderSummary(s) {
   lastGameId = view?.gameId || lastGameId;
   store.game = null;
   const pct = s.max ? s.score / s.max : 0;
-  let streakLine = "";
+  let streakLine = "", streakN = 0;
+  try { if (!s.__counted) { localStorage.setItem("lg_games", String(Number(localStorage.getItem("lg_games") || 0) + 1)); s.__counted = true; } } catch { /* private mode */ }
   if (s.daily) {
     const st = streakStore.record(s.daily.day, s.score, s.daily.kind !== "local");
-    streakLine = `🔥 ${(s.daily.kind !== "local" && s.daily.streak?.streak) || st.streak}-day streak`;
+    streakN = (s.daily.kind !== "local" && s.daily.streak?.streak) || st.streak;
+    streakLine = `🔥 ${streakN}-day streak`;
     if (account && s.daily.streak) account.streak = s.daily.streak.streak;
   }
   const extra = [
-    s.daily ? `${s.daily.kind === "local" ? `Local daily · ${s.daily.label}` : `Daily #${s.daily.number}`}${s.daily.beatPct != null ? ` · you beat ${s.daily.beatPct}% of players today` : ` · first player today`}` : "",
+    s.daily ? [s.daily.kind === "local" ? `Local daily · ${s.daily.label}` : "", rankLine(s.daily)].filter(Boolean).join(" · ") : "",
     streakLine,
     s.daily && beatTarget && String(s.daily.number) === String(beatTarget.d || s.daily.number) ? (s.score > beatTarget.score ? `You beat your friend’s ${fmt(beatTarget.score)}!` : s.score === beatTarget.score ? `Tied your friend’s ${fmt(beatTarget.score)}` : `Your friend scored ${fmt(beatTarget.score)}. Play again tomorrow to catch up.`) : "",
     s.challenge ? (s.score > s.challenge.creatorScore ? `You beat your friend’s ${fmt(s.challenge.creatorScore)}!` : s.score === s.challenge.creatorScore ? `Tied your friend’s ${fmt(s.challenge.creatorScore)}` : `Your friend scored ${fmt(s.challenge.creatorScore)}`) : ""
@@ -369,22 +375,27 @@ function renderSummary(s) {
       ${s.rounds.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name || "Skipped")}</b><br><small>${r.solved ? `Solved with ${r.revealed}/${r.steps} clues` : "Stumped"}${r.multiplier > 1 ? ` · ×${r.multiplier}` : ""}</small>
         <div class="mini"><i style="width:${Math.round((r.points / (5000 * r.multiplier)) * 100)}%"></i></div></td><td class="num">${fmt(r.points)}</td></tr>`).join("")}
       </tbody></table>
-      <canvas class="share" id="card" width="1080" height="1350" aria-label="Share card"></canvas>
+      <canvas class="share" id="card" width="1080" height="1920" aria-label="Share card"></canvas>
       ${s.daily ? dailyExtras(s) : ""}
       ${!account && config.linkedinLogin ? `<div class="promo"><b>Keep your streak and bring friends in.</b><span>Sign in with LinkedIn in one tap to save streaks, get your invite link, and play people from your circle.</span><a class="btn yellow" href="${esc(loginUrl())}">Sign in with LinkedIn</a></div>` : ""}
       ${s.daily ? `<p class="sub tiny" style="text-align:center">${s.daily.kind === "local" ? "" : "Come back tomorrow for a new Daily and keep your streak. "}The challenge link has no names in it: friends play the same five people and see your score to beat.</p>` : `<a class="btn yellow wide" href="#/play?mode=daily" id="todaycta">Play today's Daily #${config.dailyNumber} · Top tech people</a>`}
       ${account?.inviteCode ? `<div class="promo"><b>Bring friends into your circle</b><span>People who join through your link earn you a niche bonus: ×1.5 for 2nd connections, ×2 for 3rd and beyond.</span><div class="copy"><input type="text" readonly value="${esc(inviteLink(account.inviteCode))}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(inviteLink(account.inviteCode))}">Copy</button></div></div>` : ""}
-      <div class="row"><button class="btn yellow" id="share">Share</button><button class="btn" id="challenge">${s.daily ? "Challenge a friend on this daily" : "Challenge a friend"}</button><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
+      ${firstGameCard(localStorage) ? `<div class="promo clubcard" id="clubcard"><b>Challenge your club</b><span>Send today's five to your club or group chat. The link has no names in it.</span><div class="row"><button class="btn yellow" id="clubgo">Challenge them</button><button class="btn secondary" id="clubskip">Skip</button></div></div>` : ""}
+      <div class="row"><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
+      <div class="actbar"><button class="btn yellow" id="share">${s.daily ? "Share &amp; challenge friends" : "Share"}</button>${s.daily ? "" : `<button class="btn" id="challenge">Challenge a friend</button>`}</div>
     </div></div></section>`, { status: "" });
   requestAnimationFrame(() => setTimeout(() => { const ba = document.getElementById("bar-base"), num = document.getElementById("ptsnum"); if (!ba || !num) return; ba.style.width = `${pct * 100}%`; countUp(num, s.score, 1400); }, 60));
-  drawShareCard(document.getElementById("card"), s);
+  drawShareCard(document.getElementById("card"), { ...s, streakN });
   tickCountdown();
   document.getElementById("othercta")?.addEventListener("click", () => { store.game = null; });
   document.getElementById("again").addEventListener("click", () => { store.game = null; const to = s.mode === "foryou" ? "#/play?mode=foryou" : "#/play"; const same = location.hash === to; location.hash = to; if (same) play(); });
   document.getElementById("share").addEventListener("click", () => share(s, !!s.daily));
   wireCopy();
   document.getElementById("todaycta")?.addEventListener("click", () => { store.game = null; });
-  document.getElementById("challenge").addEventListener("click", () => share(s, true));
+  document.getElementById("challenge")?.addEventListener("click", () => share(s, true));
+  const clubDone = () => { try { localStorage.setItem("lg_clubcard", "done"); } catch { /* ignore */ } document.getElementById("clubcard")?.remove(); };
+  document.getElementById("clubskip")?.addEventListener("click", clubDone);
+  document.getElementById("clubgo")?.addEventListener("click", () => { clubDone(); share(s, true); });
 }
 
 // Challenge link for a daily: same people for everyone in that bucket today, plus my score to beat. No names anywhere; my invite code rides along when I'm signed in.
@@ -398,11 +409,7 @@ function dailyLink(s) {
 }
 
 // After a daily: today's board for this bucket, a countdown to the next daily, and a nudge to play the other daily.
-function untilNextDaily() {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date()).map(x => [x.type, +x.value]));
-  const left = 86400 - (p.hour * 3600 + p.minute * 60 + p.second);
-  return [Math.floor(left / 3600), Math.floor(left % 3600 / 60), left % 60].map(n => String(n).padStart(2, "0")).join(":");
-}
+const untilNextDaily = () => untilMidnightDetroit();
 function dailyExtras(s) {
   const d = s.daily, local = d.kind === "local";
   const rows = (d.board || []).map(r => `<li class="${r.you ? "you" : ""}"><span class="rk">${r.rank}</span><span class="nm">${esc(r.you ? `${r.name === "Guest" ? "You" : r.name} (you)` : r.name)}</span><b>${fmt(r.score)}</b></li>`).join("");
@@ -439,6 +446,7 @@ async function share(s, challenge) {
   try { await navigator.clipboard?.writeText(text); toast(challenge ? "Challenge link copied" : "Score copied"); } catch { toast("Couldn't copy"); }
 }
 
+// 9:16 story card (1080x1920). No names, no photos: the score, the streak and the tiles. Key content stays inside the middle band that story UIs don't cover.
 function drawShareCard(c, s) {
   const x = c.getContext("2d"), W = c.width, H = c.height;
   const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#1d1748"); g.addColorStop(1, "#120f2b");
@@ -447,22 +455,31 @@ function drawShareCard(c, s) {
   for (let i = 0; i < W; i += 60) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, H); x.stroke(); }
   for (let j = 0; j < H; j += 60) { x.beginPath(); x.moveTo(0, j); x.lineTo(W, j); x.stroke(); }
   const font = (w, sz) => `${w} ${sz}px -apple-system, BlinkMacSystemFont, "SF Pro Display", Helvetica, Arial, sans-serif`;
-  x.fillStyle = "#fff"; x.font = font(700, 54); x.fillText("LinkedIn", 80, 130);
-  const lw = x.measureText("LinkedIn").width; x.fillStyle = "#fecd19"; x.fillText("Guessr", 80 + lw, 130);
-  x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(600, 34); x.fillText(s.daily ? (s.daily.kind === "local" ? "LOCAL DAILY" : `DAILY #${s.daily.number}`) : "WHO'S WHO", 80, 290);
-  x.fillStyle = "#fff"; x.font = font(800, 190); x.fillText(fmt(s.score), 72, 470);
-  x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(500, 38); x.fillText(`of ${fmt(s.max)} possible`, 80, 535);
+  x.fillStyle = "#fff"; x.font = font(700, 66); x.fillText("LinkedIn", 80, 330);
+  const lw = x.measureText("LinkedIn").width; x.fillStyle = "#fecd19"; x.fillText("Guessr", 80 + lw, 330);
+  x.fillStyle = "rgba(255,255,255,.65)"; x.font = font(600, 40); x.fillText(s.daily ? (s.daily.kind === "local" ? "LOCAL DAILY" : `DAILY #${s.daily.number}`) : "WHO'S WHO", 80, 470);
+  x.fillStyle = "#fff"; x.font = font(800, 230); x.fillText(fmt(s.score), 72, 690);
+  x.fillStyle = "rgba(255,255,255,.65)"; x.font = font(500, 42); x.fillText(`of ${fmt(s.max)} possible`, 80, 760);
+  let y0 = 880;
+  if (s.streakN > 0) {
+    const t = `${s.streakN}-day streak`; x.font = font(700, 44);
+    const w = x.measureText(t).width + 120;
+    x.fillStyle = "rgba(254,205,25,.16)"; roundRect(x, 80, 820, w, 84, 42); x.fill();
+    x.fillStyle = "#fecd19"; x.fillText("\u{1F525}", 108, 880); x.fillText(t, 176, 880);
+    y0 = 1010;
+  }
   const colors = { y: "#fecd19", g: "#30d158", b: "#0a84ff", r: "#ff453a" };
   s.rounds.forEach((r, i) => {
-    const y = 640 + i * 120, used = Math.max(1, r.revealed), sz = 64, gap = 12;
-    x.fillStyle = "rgba(255,255,255,.7)"; x.font = font(600, 34); x.fillText(`${i + 1}`, 80, y + 46);
+    const y = y0 + i * 130, used = Math.max(1, r.revealed), sz = 82, gap = 14;
+    x.fillStyle = "rgba(255,255,255,.7)"; x.font = font(600, 40); x.fillText(`${i + 1}`, 80, y + 58);
     for (let k = 0; k < used; k++) {
       const end = k === used - 1;
       x.fillStyle = !end ? colors.y : r.solved ? (r.mode === "choice" ? colors.b : colors.g) : colors.r;
-      roundRect(x, 140 + k * (sz + gap), y, sz, sz, 14); x.fill();
+      roundRect(x, 150 + k * (sz + gap), y, sz, sz, 18); x.fill();
     }
   });
-  x.fillStyle = "rgba(255,255,255,.55)"; x.font = font(500, 30); x.fillText(`${location.host} · can you name them?`, 80, H - 70);
+  x.fillStyle = "#fff"; x.font = font(700, 46); x.fillText("Can you name them?", 80, 1690);
+  x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(500, 36); x.fillText(location.host, 80, 1750);
 }
 function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
 
