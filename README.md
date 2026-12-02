@@ -32,6 +32,8 @@ Not affiliated with LinkedIn. Nothing here scrapes LinkedIn.
 - **Turnstile** on sign-up, plus per-network rate limits (hashed IP) and strict length limits.
 - Vanilla JS + CSS, system font (SF Pro on Apple devices). No framework, one dev dependency (esbuild).
 
+The repo has an old Vercel integration from the first scaffold; `vercel.json` turns off its Git deployments because the app now runs on Cloudflare. Disconnect the Vercel project if it is no longer needed.
+
 ## Run it locally
 
 Needs Node 22.5+ (for `node:sqlite` in tests) and Wrangler (`npx wrangler`).
