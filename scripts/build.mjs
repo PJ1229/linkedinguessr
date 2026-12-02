@@ -22,7 +22,7 @@ for (const [f, loader] of [["app.js", "js"], ["importer.js", "js"], ["growth.js"
 // pdf.js for the optional LinkedIn "Save to PDF" import: copied from node_modules, served from our own origin, loaded only on demand.
 mkdirSync(join(dist, "vendor"), { recursive: true });
 for (const f of ["pdf.min.mjs", "pdf.worker.min.mjs"]) cpSync(join(root, "node_modules/pdfjs-dist/build", f), join(dist, "vendor", f));
-writeFileSync(join(dist, "_routes.json"), JSON.stringify({ version: 1, include: ["/api/*", "/c/*"], exclude: [] }));
+writeFileSync(join(dist, "_routes.json"), JSON.stringify({ version: 1, include: ["/api/*", "/c/*", "/p"], exclude: [] }));
 
 // Guard: nothing that looks like profile data may ship as a static asset.
 const walk = d => readdirSync(d).flatMap(f => statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : [join(d, f)]);

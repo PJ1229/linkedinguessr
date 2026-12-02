@@ -624,6 +624,37 @@ export async function handleApi(request, env, url) {
   return err(404, "Not found");
 }
 
+// Name-free link-preview text for a share URL, or null to serve the page as-is.
+//   /c/<club>[?beat=N&d=N]   a club's daily          /p?beat=N&d=N   a friend's score on a daily
+//   /p?c=<code>              a challenge             /p?invite=<code> an invite
+export async function previewFor(env, url, club) {
+  const q = url.searchParams, n = k => { const v = Number(q.get(k)); return Number.isInteger(v) && v > 0 && v < 1e6 ? v : null; };
+  const beat = n("beat"), day = n("d"), fmt = x => x.toLocaleString("en-US");
+  const what = club ? `today's ${club.name} daily` : day ? `Daily #${day}` : "today's daily";
+  if (club) {
+    const t = beat ? `Can you beat ${fmt(beat)}? ${club.name} daily on LinkedInGuessr` : `Today's ${club.name} daily on LinkedInGuessr`;
+    const d = `Five people from ${club.name}. Read their career one clue at a time and guess who.${beat ? ` A friend scored ${fmt(beat)}.` : " Same five for everyone today, new set tomorrow."} Free, no sign-up.`;
+    return { t, d, url: `${url.origin}/c/${club.key}` };
+  }
+  if (url.pathname !== "/p") return null;
+  const code = (q.get("c") || "").match(/^[A-Za-z0-9_-]{4,20}$/)?.[0];
+  if (code) {
+    const ch = await env.DB?.prepare("SELECT creator_score FROM challenges WHERE code = ?").bind(code).first().catch(() => null);
+    if (ch) return { t: `Can you beat ${fmt(ch.creator_score)}? Name the same five people`, d: `A friend challenged you on LinkedInGuessr. Read each career one clue at a time and guess who. Fewer clues, more points. Free, no sign-up.`, url: `${url.origin}/p?c=${code}` };
+  }
+  if (beat) return { t: `Can you beat ${fmt(beat)} on ${what}?`, d: "Read five careers one clue at a time and name the person. Same five for everyone today. Free, no sign-up.", url: `${url.origin}/` };
+  if (q.get("invite")) return { t: "You're invited to play LinkedInGuessr", d: "A friend invited you. Read a career one clue at a time and name the person: new daily every day. Free, no sign-up.", url: `${url.origin}/` };
+  return null;
+}
+
+export function injectPreview(html, pv) {
+  const esc = x => String(x).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return html.replace(/<title>[^<]*<\/title>/, `<title>${esc(pv.t)}</title>`)
+    .replace(/(<meta (?:property="og:title"|name="twitter:title") content=")[^"]*"/g, `$1${esc(pv.t)}"`)
+    .replace(/(<meta (?:name="description"|property="og:description"|name="twitter:description") content=")[^"]*"/g, `$1${esc(pv.d)}"`)
+    .replace(/(<meta property="og:url" content=")[^"]*"/, `$1${esc(pv.url)}"`);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -637,18 +668,14 @@ export default {
       catch (e) { if (!e.status) console.error("api error", url.pathname, e?.stack || e); return withSecurity(err(e.status || 500, e.status ? e.message : "Something went wrong")); }
     }
     const cp = url.pathname.match(/^\/c\/([a-z0-9-]{1,20})\/?$/i);
-    if (cp && ["GET", "HEAD"].includes(request.method)) { // clean club link: /c/shift, with link-preview text naming the club (never a person)
-      const club = getClub(cp[1]);
-      const page = await env.ASSETS.fetch(new Request(new URL("/", url), { headers: request.headers }));
-      if (club && page.ok) {
-        const t = `Today's ${club.name} daily on LinkedInGuessr`, d = `Five people from ${club.name}. Read their career one clue at a time and guess who. Same five for everyone today, new set tomorrow. Free, no sign-up.`;
-        const esc = x => x.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-        let html = await page.text();
-        html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(t)}</title>`)
-          .replace(/(<meta (?:property="og:title"|name="twitter:title") content=")[^"]*"/g, `$1${esc(t)}"`)
-          .replace(/(<meta (?:name="description"|property="og:description"|name="twitter:description") content=")[^"]*"/g, `$1${esc(d)}"`)
-          .replace(/(<meta property="og:url" content=")[^"]*"/, `$1${url.origin}/c/${club.key}"`);
-        return withSecurity(new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } }));
+    const isRoot = url.pathname === "/p"; // share links live at /p?...#/... so the homepage itself stays a plain static file
+    if ((cp || isRoot) && ["GET", "HEAD"].includes(request.method)) {
+      // Link previews: crawlers never see the #fragment, so share links carry what the preview needs in the query string. Text only ever names a club, a score or a day number, never a person.
+      const club = cp ? getClub(cp[1]) : null;
+      const pv = await previewFor(env, url, club);
+      if (pv || (isRoot && !cp)) {   // /p is not a file: it is always the app shell, with preview text when the query asks for it
+        const page = await env.ASSETS.fetch(new Request(new URL("/", url), { headers: request.headers }));
+        if (page.ok) return withSecurity(new Response(pv ? injectPreview(await page.text(), pv) : await page.text(), { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } }));
       }
     }
     return withSecurity(await env.ASSETS.fetch(request));
