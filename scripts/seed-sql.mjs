@@ -3,7 +3,7 @@ const q = v => (v === null || v === undefined ? "NULL" : typeof v === "number" ?
 
 export function seedSql(records, source = "seed") {
   return records.map(r => {
-    const clues = r.clues.map((c, i) => ({ order: i + 1, title: c.title, orgType: c.orgType, years: c.years }));
+    const clues = r.clues.map((c, i) => ({ order: i + 1, title: c.title, ...(c.org ? { org: c.org } : {}), ...(c.desc ? { desc: c.desc } : {}), orgType: c.orgType, years: c.years }));
     const cols = {
       id: r.id, source, display_name: r.displayName, full_name: r.fullName || null, linkedin_url: r.linkedinUrl || null,
       clues: JSON.stringify(clues), bio: r.bio || "", tags: JSON.stringify(r.tags || []), field: r.field || null,

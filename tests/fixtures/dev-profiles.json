@@ -8,13 +8,16 @@
     "order": 1,
     "title": "Line Cook",
     "orgType": "restaurant",
-    "years": 3
+    "years": 3,
+    "org": "Dev Diner",
+    "desc": "Prepped for 200 covers a night on the line. Trained two new hires on knife skills, kept the walk-in organized, and wrote the weekly prep list. Reach me at devon@example.com for catering."
    },
    {
     "order": 2,
     "title": "Sous Chef",
     "orgType": "fine-dining restaurant",
-    "years": 2
+    "years": 2,
+    "org": "Devon's Table"
    },
    {
     "order": 3,

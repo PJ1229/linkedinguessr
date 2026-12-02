@@ -9,7 +9,7 @@ Not affiliated with LinkedIn. Nothing here scrapes LinkedIn.
 ## Consent first
 
 - Every profile in the game is a real person who agreed to be in it: people who sign up on the site, and connections who gave the owner permission (the seed).
-- During a round, players only see job titles, organization *types* (never company names) and years. The name, bio and optional LinkedIn link show after the guess.
+- During a round, players see each role's title, organization and description exactly as written on the person's profile (their own name is masked wherever it appears), plus years. The name, bio and optional LinkedIn link show after the guess.
 - Every round result has an **"Is this you? Remove me"** link. The profile leaves the game immediately; the owner then removes it for good or restores it.
 - Sign-ups get a private edit link to edit or delete their profile at any time.
 - Real profile data never goes in this repo. The seed lives outside it (`/workspace/linkedinguessr-data/connections.json` on the build box) and is loaded straight into D1.
@@ -17,7 +17,7 @@ Not affiliated with LinkedIn. Nothing here scrapes LinkedIn.
 
 ## How it plays
 
-- 5 rounds a game. Every round has one goal: **name the person**. Clues unlock one at a time: each career step (earliest first), then field, tags, and the bio last. A wrong guess unlocks the next clue. Type with autocomplete (display names only; forgiving about case, accents, nicknames and typos; a bare first name needs a last initial when others share it), or pick from 4 names for half the points. Names never appear in URLs or share text.
+- 5 rounds a game. Every round has one goal: **name the person**. Clues unlock one at a time: each career step (earliest first), then field, tags, and the bio last. A wrong guess unlocks the next clue. Type with autocomplete (full names; forgiving about case, accents, nicknames and typos; a bare first name needs a last initial when others share it), or pick from 4 full names for half the points. Names never appear in URLs or share text.
 - Answer by **typing** (fuzzy matched: abbreviations like "sr swe", typos and synonyms count) or by **picking** one of four choices.
 - **Scoring** follows GeoGuessr: up to **5,000 points** a round. Each extra clue costs `5000 / clues available`. Typed answers earn up to 100%, picked choices up to 50%. A stumped round scores 0.
 - **Daily challenge:** the same 5 people for everyone each day (America/Detroit), with a device-local streak and a "beat X% of players" line.
@@ -61,7 +61,7 @@ One JSON array. Same shape as PJ's original spec, with optional extras:
   "fullName": "Maya Rodriguez",         // optional, seed only: shown at the reveal instead of displayName
   "linkedinUrl": "https://www.linkedin.com/in/maya-r", // optional; shown as a button at the reveal
   "clues": [                            // 3–6 steps, earliest first, order = 1..n
-    { "order": 1, "title": "Line Cook", "orgType": "restaurant", "years": 3 },
+    { "order": 1, "title": "Line Cook", "org": "Dev Diner", "desc": "Optional, verbatim description.", "orgType": "restaurant", "years": 3 },
     { "order": 2, "title": "Data Science Bootcamp Student", "orgType": "coding bootcamp", "years": 1 },
     { "order": 3, "title": "Data Scientist", "orgType": "tech startup", "years": 2 }
   ],
@@ -74,7 +74,7 @@ One JSON array. Same shape as PJ's original spec, with optional extras:
 }
 ```
 
-`orgType` is always a category from `ORG_TYPES` in `src/lib/taxonomy.js` (sign-ups pick from that list). Real company names are rejected (`src/lib/companies.js`).
+`title`, `org` and `desc` are shown verbatim. `orgType` is hidden metadata only (default `other`), never shown on a card. Links, over-long text and abuse are still rejected; contact details and the person's own name are scrubbed from `desc` and `org` when a round is served.
 
 ### Validate a seed
 
@@ -83,7 +83,11 @@ npm run validate                                   # /workspace/linkedinguessr-d
 node scripts/validate-seed.mjs path/to/file.json   # any file
 ```
 
-It prints the field mix, seniority mix, pivot share and clue counts, and fails on schema errors, duplicates, fixtures in the seed, or company names in an `orgType` or title.
+It prints the field mix, seniority mix, pivot share and clue counts, and fails on schema errors, duplicates, fixtures in the seed, or links in an org name.
+
+## Sign in with LinkedIn (optional, off by default)
+
+OIDC (`openid profile email` only). Signed-in players get a deck built from their invite circle (1st/2nd/3rd degree, with the niche multipliers), filled from the public pool. Guest play always works. The feature stays off until `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` exist as Pages secrets. See [docs/linkedin-login-setup.md](docs/linkedin-login-setup.md). Migration `0003_accounts.sql` adds `accounts` and `sessions`. Nothing is scraped and no unofficial LinkedIn API is used.
 
 ## Deploy
 

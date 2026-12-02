@@ -9,6 +9,7 @@ const store = {
   set invite(v) { v ? sessionStorage.setItem("lg_invite", v) : sessionStorage.removeItem("lg_invite"); }
 };
 let config = null;
+let account = undefined; // undefined = not loaded yet, null = guest
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = n => Math.round(n).toLocaleString("en-US");
@@ -30,9 +31,15 @@ function toast(msg) {
   setTimeout(() => t.remove(), 2200);
 }
 
+const loginUrl = () => `/api/auth/linkedin/start${store.invite ? `?invite=${encodeURIComponent(store.invite)}` : ""}`;
+function authChip() {
+  if (account) return `<a class="chip signin" href="#/me" aria-label="Your account">${account.picture ? `<img src="${esc(account.picture)}" alt="" referrerpolicy="no-referrer">` : ""}${esc(account.firstName)}</a>`;
+  if (config?.linkedinLogin) return `<a class="chip signin" href="${esc(loginUrl())}">Sign in with LinkedIn</a>`;
+  return "";
+}
 function shell(inner, { status = "" } = {}) {
   $app.innerHTML = `<div class="stage" aria-hidden="true"></div>
-  <header class="topbar"><a class="brand" href="#/"><img src="/favicon.svg" alt=""><span>LinkedIn<b>Guessr</b></span></a>${status}</header>${inner}`;
+  <header class="topbar"><a class="brand" href="#/"><img src="/favicon.svg" alt=""><span>LinkedIn<b>Guessr</b></span></a>${status || authChip()}</header>${inner}`;
 }
 
 function statusBox(round, total, score, niche) {
@@ -62,6 +69,7 @@ async function home() {
   const n = config?.playableCount ?? 0;
   const me = store.token ? `<a class="chip" href="#/me">Your profile</a>` : `<a class="chip" href="#/join">Add your profile</a>`;
   const st = streakStore.current(config.day);
+  if (account) { st.streak = account.streak; if (account.playedToday && st.today == null) st.today = 0; }
   let hardest = [];
   try { hardest = (await api("/api/stumpers")).hardest; } catch { /* optional */ }
   shell(`<main class="page"><section class="hero">
@@ -69,6 +77,8 @@ async function home() {
     <p>Read a stranger's career path one clue at a time and name them. Fewer clues, more points. It's someone in your extended network.</p>
     <div class="row">${n ? `<a class="btn yellow" id="daily" href="#/play?mode=daily">Daily #${config.dailyNumber}${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a><button class="btn" id="play">Play 5 rounds</button>` : ""}<a class="btn ${n ? "ghost" : "yellow"}" href="#/join">Add your profile</a></div>
     ${n ? `<p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's to keep it"}` : "Same 5 people for everyone each day. Build a streak."}</p>` : ""}
+    ${n && !account && config.linkedinLogin ? `<p class="soft"><a href="${esc(loginUrl())}">Sign in with LinkedIn</a> to save your streak, get an invite link and play people from your circle. Playing as a guest works fine too.</p>` : ""}
+    ${n && account && account.profileStatus === "hidden" ? `<p class="soft"><a href="#/me">Add your career steps</a> to join the game and let friends find you.</p>` : ""}
     ${n ? "" : `<div class="empty"><b>The deck is being set up.</b><br>Real, opted-in profiles show up here soon. Add yours and you'll be in the first games.</div>`}
     </section>
     <section class="modes">
@@ -129,7 +139,7 @@ function renderGame() {
   const drop = Math.max(0, r.potential.typed - r.potential.next);
   const banner = view.mode === "daily" ? `Daily #${view.daily.number}` : view.mode === "challenge" ? "Friend challenge" : "";
   shell(`<main class="play" id="main">
-      <div class="prompt"><div class="kicker">${banner ? `${esc(banner)} · ` : ""}Round ${r.index} of ${r.total} · Clue ${r.revealed} of ${r.available}</div><h1>Who is this?</h1></div>
+      <div class="prompt"><div class="kicker">${banner ? `${esc(banner)} · ` : ""}${view.deck && r.index <= view.deck.circle ? "From your circle · " : ""}Round ${r.index} of ${r.total} · Clue ${r.revealed} of ${r.available}</div><h1>Who is this?</h1></div>
       <section class="path" aria-label="Clues, earliest first">${cards}</section>
     </main>
     <button class="cluebtn" id="clue" ${locked ? "" : "disabled"}>＋ Next clue <small>${locked ? `−${fmt(drop)} pts` : "none left"}</small></button>
@@ -188,8 +198,24 @@ function renderGame() {
 }
 
 function clueCard(c, cls = "") {
-  return `<div class="clue ${cls}" data-n="${c.order}"><span class="yrs">${yrs(c.years)}</span><h3>${esc(c.title)}</h3><p>${esc(c.orgType)}</p></div>`;
+  const desc = c.desc ? descBlock(c.desc) : "";
+  return `<div class="clue ${cls}" data-n="${c.order}"><span class="yrs">${yrs(c.years)}</span><h3>${esc(c.title)}</h3>${c.org ? `<p class="org"><b>${esc(c.org)}</b></p>` : ""}${desc}</div>`;
 }
+
+// Role descriptions, verbatim; long ones are cut at a word boundary with Show more.
+function descBlock(text) {
+  const LIM = 180;
+  if (text.length <= LIM) return `<p class="desc">${esc(text)}</p>`;
+  let cut = text.slice(0, LIM); const sp = cut.search(/\s\S*$/); if (sp > 100) cut = cut.slice(0, sp);
+  cut = cut.replace(/[\s,;:\-–—]+$/, "");
+  return `<p class="desc" data-full="${esc(text)}" data-short="${esc(cut)}…"><span class="dtxt">${esc(cut)}…</span> <button type="button" class="more">Show more</button></p>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest?.(".desc .more"); if (!b) return;
+  const p = b.closest(".desc"), open = b.dataset.open === "1";
+  p.querySelector(".dtxt").textContent = open ? p.dataset.short : p.dataset.full;
+  b.dataset.open = open ? "0" : "1"; b.textContent = open ? "Show more" : "Show less";
+});
 
 function renderReveal() {
   const { reveal: rv, round: r } = view;
@@ -247,7 +273,11 @@ function renderSummary(s) {
   store.game = null;
   const pct = s.max ? s.score / s.max : 0;
   let streakLine = "";
-  if (s.daily) { const st = streakStore.record(s.daily.day, s.score); streakLine = `🔥 ${st.streak}-day streak`; }
+  if (s.daily) {
+    const st = streakStore.record(s.daily.day, s.score);
+    streakLine = `🔥 ${(s.daily.streak?.streak ?? st.streak)}-day streak`;
+    if (account && s.daily.streak) account.streak = s.daily.streak.streak;
+  }
   const extra = [
     s.daily ? `Daily #${s.daily.number}${s.daily.beatPct != null ? ` · you beat ${s.daily.beatPct}% of players today` : ` · first player today`}` : "",
     streakLine,
@@ -267,6 +297,7 @@ function renderSummary(s) {
         <div class="mini"><i style="width:${Math.round((r.points / (5000 * r.multiplier)) * 100)}%"></i></div></td><td class="num">${fmt(r.points)}</td></tr>`).join("")}
       </tbody></table>
       <canvas class="share" id="card" width="1080" height="1350" aria-label="Share card"></canvas>
+      ${!account && config.linkedinLogin ? `<div class="promo"><b>Keep your streak and bring friends in.</b><span>Sign in with LinkedIn in one tap to save streaks, get your invite link, and play people from your circle.</span><a class="btn yellow" href="${esc(loginUrl())}">Sign in with LinkedIn</a></div>` : ""}
       <div class="row"><button class="btn yellow" id="share">Share</button><button class="btn" id="challenge">Challenge a friend</button><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
     </div></div></section>`, { status: "" });
   requestAnimationFrame(() => setTimeout(() => { const ba = document.getElementById("bar-base"), num = document.getElementById("ptsnum"); if (!ba || !num) return; ba.style.width = `${pct * 100}%`; countUp(num, s.score, 1400); }, 60));
@@ -355,27 +386,27 @@ function removalModal(p) {
 function stepRow(c = {}, i = 0) {
   return `<div class="step" data-i="${i}">
     <input type="text" class="t" maxlength="80" placeholder="Title, e.g. Line Cook" value="${esc(c.title || "")}" aria-label="Step ${i + 1} title">
-    <select class="o" aria-label="Step ${i + 1} organization type"><option value="">Organization type…</option>${config.orgTypes.map(o => `<option ${o === c.orgType ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>
+    <input type="text" class="og" maxlength="100" placeholder="Organization name, e.g. The Michigan Daily" value="${esc(c.org || "")}" aria-label="Step ${i + 1} organization name">
     <input type="number" class="y" min="0" max="50" step="0.5" placeholder="Yrs" value="${c.years ?? ""}" aria-label="Step ${i + 1} years">
     <button type="button" class="iconbtn rm" aria-label="Remove step ${i + 1}">×</button></div>`;
 }
 
-function profileForm(p = {}, { editing = false } = {}) {
+function profileForm(p = {}, { editing = false, viaAccount = false } = {}) {
   const clues = p.clues?.length ? p.clues : [{}, {}, {}];
   const tags = new Set(p.tags || []);
   return `<div class="errors" id="errs" hidden></div>
     <div class="field"><label for="dn">Name shown at the reveal</label><input id="dn" type="text" maxlength="40" placeholder="First name + last initial, e.g. Maya R." value="${esc(p.displayName || "")}"><div class="help">First name and last initial only.</div></div>
     <div class="field"><span class="lbl">Career steps, earliest first (3–6)</span><div id="steps">${clues.map((c, i) => stepRow(c, i)).join("")}</div>
       <button type="button" class="chip" style="background:#f2f2f7;color:#1d1d1f" id="addstep">＋ Add step</button>
-      <div class="help">Your last step is what players guess as your current role. Pick an organization type, never a company name.</div></div>
+      <div class="help">Your last step is what players guess as your current role. Write each title and organization exactly as it appears on your LinkedIn.</div></div>
     <div class="field"><label for="fieldsel">Field you're in now</label><select id="fieldsel"><option value="">Choose…</option>${config.fields.map(f => `<option ${f === p.field ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></div>
     <div class="field"><label for="sen">Career stage</label><select id="sen"><option value="">Choose…</option>${[["student", "Student"], ["early", "Early career"], ["mid", "Mid career"], ["late", "Late career"]].map(([v, l]) => `<option value="${v}" ${v === p.seniority ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     <div class="field"><label for="bio">Short bio, shown after the round</label><textarea id="bio" maxlength="280" placeholder="One or two lines. No links.">${esc(p.bio || "")}</textarea></div>
     <div class="field"><span class="lbl">Tags</span><div class="tagset" id="tags">${config.suggestedTags.map(t => `<button type="button" class="tag" aria-pressed="${tags.has(t)}">${t}</button>`).join("")}</div></div>
     <div class="field"><label><input type="checkbox" id="pivot" ${p.pivot ? "checked" : ""}> My path has a surprising pivot</label></div>
     <div class="field"><label for="li">LinkedIn URL (optional)</label><input id="li" type="url" maxlength="200" placeholder="https://www.linkedin.com/in/your-name" value="${esc(p.linkedinUrl || "")}"><div class="help">Shown as a button at the end of your round.</div></div>
-    ${editing ? "" : `<label class="consent"><input type="checkbox" id="consent"><span>I agree that this profile joins the <b>public</b> LinkedInGuessr game, and that my name and LinkedIn link (if given) show at the end of a round. I can edit or delete it any time with my private edit link.</span></label>
-    <div id="ts" style="margin-top:14px"></div>`}`;
+    ${editing ? "" : `<label class="consent"><input type="checkbox" id="consent"><span>I agree that this profile joins the <b>public</b> LinkedInGuessr game, and that my name (from my LinkedIn sign-in${viaAccount ? "" : " or what I typed"}) and LinkedIn link (if given) show at the end of a round. I can edit or delete it any time${viaAccount ? " from my account" : " with my private edit link"}.</span></label>
+    ${viaAccount ? "" : `<div id="ts" style="margin-top:14px"></div>`}`}`;
 }
 
 function wireProfileForm(root) {
@@ -396,7 +427,7 @@ function wireProfileForm(root) {
 function readProfileForm(root) {
   return {
     displayName: root.querySelector("#dn").value.trim(),
-    clues: [...root.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), orgType: s.querySelector(".o").value, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
+    clues: [...root.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
     field: root.querySelector("#fieldsel").value, seniority: root.querySelector("#sen").value || null,
     bio: root.querySelector("#bio").value.trim(), tags: [...root.querySelectorAll('.tag[aria-pressed="true"]')].map(b => b.textContent),
     pivot: root.querySelector("#pivot").checked, linkedinUrl: root.querySelector("#li").value.trim() || null,
@@ -423,8 +454,10 @@ function mountTurnstile() {
 
 function join(params) {
   if (params.get("invite")) store.invite = params.get("invite");
+  if (account) return (location.hash = "#/me");
   shell(`<main class="page"><form class="panel" id="pf" novalidate>
     <h1>Add your profile</h1>
+    ${config.linkedinLogin ? `<a class="btn li-btn" href="${esc(loginUrl())}">Continue with LinkedIn</a><p class="or"><span>or fill it in as a guest</span></p>` : ""}
     <p class="sub">Your career path becomes a round. Players see one step at a time, never your name, until they guess. ${store.invite ? "<br><b>You were invited</b>, so you'll be a 1st connection of the person who sent the link." : ""}</p>
     ${profileForm()}
     <div class="row" style="justify-content:flex-start"><button class="btn" id="submit">Join the game</button></div>
@@ -461,21 +494,27 @@ const wireCopy = () => document.querySelectorAll("[data-copy]").forEach(b => b.o
 
 async function me(token) {
   if (token) { store.token = token; history.replaceState(null, "", "#/me"); }
+  else if (account) return accountPage();
   if (!store.token) return join(new URLSearchParams());
   let d;
   try { d = await api("/api/me"); } catch (e) {
     if (e.status === 401) store.token = null;
     return shell(`<main class="page"><div class="panel"><h1>Link not valid</h1><p class="sub">${esc(e.message)}</p><a class="btn" href="#/join">Add your profile</a></div></main>`);
   }
+  renderProfilePage(d, {});
+}
+
+function renderProfilePage(d, { head = "", welcome = "", signout = "", wireOut = null, account: acct = false }) {
   const p = d.profile, invite = `${location.origin}/#/join?invite=${p.inviteCode}`;
   shell(`<main class="page"><form class="panel" id="pf" novalidate>
-    <h1>Your profile</h1>
-    <p class="sub">${p.status === "active" ? "Live in the game." : "Hidden from the game while a removal request is reviewed."}${d.invitedBy ? ` Invited by ${esc(d.invitedBy)}.` : ""}</p>
+    ${welcome}<h1>${acct ? "Your account" : "Your profile"}</h1>
+    ${acct ? head : `<p class="sub">${p.status === "active" ? "Live in the game." : "Hidden from the game while a removal request is reviewed."}${d.invitedBy ? ` Invited by ${esc(d.invitedBy)}.` : ""}</p>
     <div class="stats3"><div><b>${d.network[1]}</b><small>1st</small></div><div><b>${d.network[2]}</b><small>2nd</small></div><div><b>${d.network[3]}</b><small>3rd+</small></div></div>
-    <span class="lbl">Your invite link</span><div class="copy" style="margin-bottom:18px"><input type="text" readonly value="${esc(invite)}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(invite)}">Copy</button></div>
+    <span class="lbl">Your invite link</span><div class="copy" style="margin-bottom:18px"><input type="text" readonly value="${esc(invite)}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(invite)}">Copy</button></div>`}
+    ${acct ? `<p class="sub" style="margin-top:20px">${p.status === "active" ? "You're live in the game. Edit your steps any time." : "Hidden from the game while a removal request is reviewed."}</p>` : ""}
     ${profileForm(p, { editing: true })}
-    <div class="row" style="justify-content:space-between"><button type="button" class="btn danger" id="del">Delete my profile</button><button class="btn" id="save">Save changes</button></div>
-    <p class="foot" style="color:#6e6e73"><button type="button" class="linkbtn" style="color:#6e6e73" id="signout">Forget this device</button></p>
+    <div class="row" style="justify-content:space-between"><button type="button" class="btn danger" id="del">Delete my ${acct ? "account and profile" : "profile"}</button><button class="btn" id="save">Save changes</button></div>
+    ${acct ? signout : `<p class="foot" style="color:#6e6e73"><button type="button" class="linkbtn" style="color:#6e6e73" id="signout">Forget this device</button></p>`}
   </form></main>`);
   const root = document.getElementById("pf");
   wireProfileForm(root); wireCopy();
@@ -486,9 +525,47 @@ async function me(token) {
   });
   root.querySelector("#del").onclick = async () => {
     if (!confirm("Delete your profile for good? This removes it from the game and can't be undone.")) return;
-    try { await api("/api/me", { method: "DELETE" }); store.token = null; toast("Deleted"); location.hash = "#/"; } catch (err) { toast(err.message); }
+    try { await api("/api/me", { method: "DELETE" }); store.token = null; if (acct) account = null; toast("Deleted"); location.hash = "#/"; route(); } catch (err) { toast(err.message); }
   };
-  root.querySelector("#signout").onclick = () => { store.token = null; location.hash = "#/"; };
+  if (wireOut) wireOut(root); else root.querySelector("#signout").onclick = () => { store.token = null; location.hash = "#/"; };
+}
+
+async function accountPage() {
+  let d;
+  try { d = await api("/api/me"); } catch (e) {
+    if (e.status === 401) { account = null; return home(); }
+    return shell(`<main class="page"><div class="panel"><h1>Something went wrong</h1><p class="sub">${esc(e.message)}</p><a class="btn" href="#/">Back</a></div></main>`);
+  }
+  const p = d.profile, invite = `${location.origin}/#/join?invite=${p.inviteCode}`;
+  const head = `<div class="acct"><div class="acavatar">${account.picture ? `<img src="${esc(account.picture)}" alt="" referrerpolicy="no-referrer">` : esc(initials(account.name))}</div>
+      <div><b>${esc(account.name)}</b><small>Signed in with LinkedIn${account.streak ? ` · 🔥 ${account.streak}-day streak` : ""}</small></div></div>
+    <p class="sub tiny">LinkedIn shares only your name, photo and email with this game: no connections, no activity. Your photo stays on this page.</p>
+    <div class="stats3"><div><b>${d.network[1]}</b><small>1st</small></div><div><b>${d.network[2]}</b><small>2nd</small></div><div><b>${d.network[3]}</b><small>3rd+</small></div></div>
+    <span class="lbl">Your invite link</span><div class="copy" style="margin-bottom:18px"><input type="text" readonly value="${esc(invite)}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(invite)}">Copy</button></div>
+    <p class="sub tiny">People who join through your link, and their friends, make up your circle. Your games start with them, then fill up from everyone else.${d.invitedBy ? ` Invited by ${esc(d.invitedBy)}.` : ""}</p>`;
+  const welcome = new URLSearchParams(location.hash.split("?")[1] || "").get("welcome") ? `<div class="ok"><b>You're signed in.</b> You can keep playing as you were.</div>` : "";
+  const signout = `<p class="foot" style="color:#6e6e73"><button type="button" class="linkbtn" style="color:#6e6e73" id="signout">Sign out</button></p>`;
+  const wireOut = root => root.querySelector("#signout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); account = null; location.hash = "#/"; route(); };
+  if (p.status === "hidden") {
+    shell(`<main class="page"><form class="panel" id="pf" novalidate>${welcome}<h1>Your account</h1>${head}
+      ${store.token ? `<div class="promo"><b>Already added a profile as a guest?</b><span>Attach it to this LinkedIn sign-in instead of making a new one.</span><button type="button" class="btn secondary" id="linkguest">Use my existing profile</button></div>` : ""}
+      <h1 style="margin-top:26px;font-size:22px">Join the game <small style="font-weight:500;color:#6e6e73">(optional)</small></h1>
+      <p class="sub">Pick your career steps from the category lists. Players see one step at a time and never your name until they guess.</p>
+      ${profileForm({ displayName: p.displayName }, { viaAccount: true })}
+      <div class="row" style="justify-content:flex-start"><button class="btn" id="submit">Join the game</button><a class="btn ghost" href="#/play">Just play</a></div>${signout}</form></main>`);
+    const root = document.getElementById("pf");
+    wireProfileForm(root); wireCopy(); wireOut(root);
+    root.querySelector("#linkguest")?.addEventListener("click", async () => {
+      try { await api("/api/auth/link", { method: "POST" }); toast("Linked"); accountPage(); } catch (e) { toast(e.message); }
+    });
+    root.addEventListener("submit", async e => {
+      e.preventDefault(); const btn = root.querySelector("#submit"); btn.disabled = true;
+      try { await api("/api/auth/join", { method: "POST", body: readProfileForm(root) }); account = (await api("/api/auth/me")).account; toast("You're in the game"); accountPage(); }
+      catch (err) { showErrors(root, err); btn.disabled = false; }
+    });
+    return;
+  }
+  renderProfilePage(d, { head, welcome, signout, wireOut, account: true });
 }
 
 function privacy() {
@@ -498,6 +575,7 @@ function privacy() {
     <p>During a round, players only see job titles, organization types (never company names) and years. The name, bio and optional LinkedIn link show after the guess.</p>
     <p><b>Remove me:</b> every round result has an “Is this you? Remove me” link. The profile leaves the game right away while the request is reviewed.</p>
     <p><b>Sign-ups</b> can edit or delete their profile any time with their private edit link. Deleting removes the profile from the database.</p>
+    <p><b>Sign in with LinkedIn</b> (optional, only when enabled): we use LinkedIn's OpenID Connect with the scopes <i>openid, profile, email</i> only. We receive your name, photo and email. We never get your connections, messages or activity, and we can't post for you. Your email is kept private and never shown. Your photo is only shown to you on your account page. Signing in does <b>not</b> put you in the public game: you join only by picking your career steps and ticking the consent box. “Delete my account” on your account page removes your sign-in, sessions and profile.</p>
     <p>We store an anonymized hash of your network address for rate limiting, and game state for a few days. No ads, no trackers.</p>
     <a class="btn" href="#/">Back</a></div></main>`);
 }
@@ -507,6 +585,9 @@ async function route() {
   const [path, query = ""] = location.hash.replace(/^#/, "").split("?");
   const params = new URLSearchParams(query || location.search);
   if (!config) { try { config = await api("/api/config"); } catch { config = { playableCount: 0, orgTypes: [], fields: [], suggestedTags: [] }; } }
+  if (account === undefined) { account = null; if (config.linkedinLogin) { try { account = (await api("/api/auth/me")).account; } catch {} } }
+  const login = params.get("login");
+  if (login) { toast(login === "cancelled" ? "Sign-in cancelled. You can still play as a guest." : "Couldn't sign in with LinkedIn. Try again, or play as a guest."); history.replaceState(null, "", "#/"); params.delete("login"); }
   if (new URLSearchParams(location.search).get("invite")) { store.invite = new URLSearchParams(location.search).get("invite"); }
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "play") return play(params);

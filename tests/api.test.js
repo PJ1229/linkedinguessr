@@ -51,7 +51,7 @@ test("name-guess game: clues unlock, wrong costs points, autocomplete, stats", a
   let v = (await api("/api/games", { method: "POST" })).data;
   assert.equal(v.round.total, 5);
   assert.equal(v.round.steps.length, 1);
-  const noLeak = view => assert.ok(!/Aster|Brandt|Cole|Dunn|Estrada|Fox|Grant|Hale/.test(JSON.stringify(view.round)), "name must not leak during a round");
+  const noLeak = view => assert.ok(!/Aster|Brandt|Cole|Dunn|Estrada|Fox|Grant|Hale/.test(JSON.stringify({ ...view.round, options: [] })), "name must not leak during a round");
   noLeak(v);
 
   // Round 1: wrong typed guess unlocks a clue; then a correct typed guess scores less than max.
@@ -91,7 +91,7 @@ test("name-guess game: clues unlock, wrong costs points, autocomplete, stats", a
 
   // Autocomplete returns display names only.
   const sug = (await api("/api/names?q=pri")).data.names;
-  assert.deepEqual(sug, ["Priya B."]);
+  assert.deepEqual(sug, ["Priya Brandt"]); // full names
   assert.deepEqual((await api("/api/names?q=<script>")).data.names, []);
 });
 

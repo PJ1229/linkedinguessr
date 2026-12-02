@@ -112,17 +112,26 @@ export function suggest(query, profiles, limit = 6) {
     else if (fn && fn.startsWith(q)) score = 3;
     else if (qt.length === 1 && firstMatches(qt[0], firstTok) && qt[0].length >= 2) score = 2;
     else if (qt.length > 1 && firstMatches(qt[0], firstTok) && (dn.split(" ").slice(1).join(" ").startsWith(qt.slice(1).join(" ")) || fn.split(" ").slice(1).join(" ").startsWith(qt.slice(1).join(" ")))) score = 2;
-    if (score) out.push({ label: p.displayName, score });
+    if (score) out.push({ label: p.fullName || p.displayName, score });
   }
   const seen = new Set();
   return out.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label)).filter(o => !seen.has(o.label) && seen.add(o.label)).slice(0, limit).map(o => o.label);
 }
 
 // Hide the person's own name inside text shown mid-round (bio, titles).
-export function maskNames(text, profile) {
+// Emails and phone numbers never show in a clue.
+export function scrubPersonal(s) {
+  return String(s ?? "").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "").replace(/\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b/g, "").replace(/[ \t]{2,}/g, " ").trim();
+}
+
+export function maskNames(text, profile, { glued = false } = {}) {
   const words = new Set();
   for (const n of [profile.displayName, profile.fullName]) for (const w of tok(n)) if (w.length >= 3) words.add(w);
   let out = String(text ?? "");
-  for (const w of words) out = out.replace(new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "▇▇▇");
+  for (const w of words) {
+    const esc = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`\\b${esc}\\b`, "gi"), "▇▇▇");
+    if (glued && w.length >= 4) out = out.replace(new RegExp(esc, "gi"), "▇▇▇"); // names glued into a business name
+  }
   return out;
 }
