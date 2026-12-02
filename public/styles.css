@@ -321,3 +321,7 @@ canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: bloc
 .localpick select{min-height:44px;border-radius:12px;padding:0 10px;max-width:46vw;background:rgba(255,255,255,.12);color:var(--ink);border:1px solid rgba(255,255,255,.25)}
 .localpick select option{color:#1d1d1f}
 .localpick .btn{min-height:44px}
+
+.nichehint{display:flex;gap:10px;align-items:center;margin:6px 0 0;padding:4px 10px;border-radius:12px;background:rgba(254,205,25,.14);border:1px solid rgba(254,205,25,.4);color:#fff;font-size:12.5px;line-height:1.3}
+.nichehint b{color:var(--yellow)}
+.nichehint .x{flex:0 0 auto;min-width:40px;min-height:40px;margin:-8px -8px -8px 0;background:none;border:0;color:#fff;font-size:16px;cursor:pointer}

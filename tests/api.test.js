@@ -179,6 +179,11 @@ test("Local Daily: same-school people first, public figures from that school nex
   assert.ok(DB.raw.prepare("SELECT count(*) n FROM daily_decks WHERE day LIKE '%local:university of michigan:creative%'").get().n >= 1);
   // same school, same day: same deck
   assert.deepEqual((await ids("university of michigan")).ids, um.ids);
+  // finishing a local daily returns the bucket (school + field) so the client can build a no-names challenge link
+  let g = film;
+  for (let i = 0; i < 5; i++) { await api(`/api/games/${g.gameId}/giveup`, { method: "POST" }); g = (await api(`/api/games/${g.gameId}/next`, { method: "POST" })).data; }
+  assert.equal(g.finished, true);
+  assert.equal(g.summary.daily.school, "university of michigan"); assert.equal(g.summary.daily.field, "creative");
 });
 
 test("stumped stats accrue for real (non-fixture) profiles and show after enough plays", async () => {
