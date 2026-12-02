@@ -99,11 +99,11 @@ OIDC (`openid profile email` only). Signed-in players get a deck built from thei
 
 LinkedIn restricted the owner's account for excessive profile access, so:
 
-- **No LinkedIn collection of any kind** (browser, scraper, API, scheduled job) without the owner's fresh, explicit OK for that pull. An old OK does not carry over.
+- **No LinkedIn collection of any kind** (browser, scraper, API, scheduled job) without the owner's fresh, explicit OK for that pull. An old OK does not carry over. That covers club members, overlap targets and any cron.
 - **Never the owner's session**, and no second or burner account.
-- A future approved pull goes **through Apify only** (`scripts/apify-collect.mjs`), at most **~10 profiles a day**. The script is disabled by default: it refuses to run unless `LINKEDIN_PULL_OK` is set to today's date, and it counts a 10-profiles-a-day limit from its spend ledger.
-- The game uses only profiles already collected plus data players submit themselves (their own LinkedIn PDF export or pasted text). Sign-in with LinkedIn only reads the player's own OIDC name; "Is this you?" matches that against the existing pool.
-- The server-side lookup (`SCRAPER_API_KEY`) stays off. Do not set the key or enable it without the same fresh OK.
+- **The one exception (owner OK'd Dec 2 2026): opt-in self-import.** Apify (harvestapi) may fetch **only the signed-in player's own public profile**, after that player taps "Add me to the game" under copy that says so. One fetch per account (a re-fetch only on the player's own "Fetch again" tap, once a day, 3 ever), monthly spend cap $9.50 of the $10 budget with a soft daily cap, then PDF/paste fallback. It is behind `SCRAPER_API_KEY` **and** `SCRAPER_ENABLED=1`, off by default.
+- Anything else through Apify (`scripts/apify-collect.mjs`) needs the owner's fresh OK and is capped at ~10 profiles a day. The script refuses to run unless `LINKEDIN_PULL_OK` is set to today's date.
+- Otherwise the game uses only profiles already collected plus data players submit themselves (their own LinkedIn PDF export or pasted text). Sign-in with LinkedIn only reads the player's own OIDC name; "Is this you?" matches that against the existing pool.
 
 ## Deploy
 
