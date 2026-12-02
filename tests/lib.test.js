@@ -158,3 +158,38 @@ test("school keys normalise variants and never throw on odd input", () => {
   for (const odd of ["", " - ", "|", undefined, null, "(x)"]) assert.equal(typeof schoolKey(odd), "string");
   assert.deepEqual(schoolsOf({ clues: [{ title: "Intern", org: "" }, { title: "B.S.", org: "Yale University" }, { title: "x" }] }).map(x => x.key), ["yale university"]);
 });
+
+import { rankClues, buildClueStats } from "../src/lib/game.js";
+import { didYouMean, lastNameCounts } from "../src/lib/names.js";
+
+const mkP = (id, clues, extra = {}) => ({ id, displayName: id, fullName: id, field: "tech", tags: [], bio: "", clues: clues.map(([title, org, when], i) => ({ order: i + 1, title, org, when, years: 1 })), ...extra });
+
+test("clue order: rare org first, bucket school and plain education last, order frozen with the round", () => {
+  const crowd = Array.from({ length: 30 }, (_, i) => mkP(`c${i}`, [["B.S., Computer Engineering", "University of Michigan"], ["Software Engineering Intern", "Google"]]));
+  const me = mkP("me", [["B.S., Computer Engineering", "University of Michigan", "2021 – 2025"], ["Software Engineering Intern", "Google", "Summer 2024"], ["Hardware Intern", "Ford", "2023"], ["Founding Engineer", "Tiny Robotics Co", "2025 – Present"]]);
+  const stats = buildClueStats([...crowd, me]);
+  const order = rankClues(me, { stats, bucketSchool: "university of michigan" });
+  assert.equal(order[0], 3);            // rare, current, founder-ish role leads
+  assert.equal(order[order.length - 1], 0); // the school everyone in the bucket shares comes last
+  const r = makeRound(me, { stats, bucketSchool: "university of michigan", daily: true, multiplier: 1.6 });
+  assert.equal(r.revealed, 2);          // niche picks open with two clues
+  const pub = publicRound(r, me, { index: 0, total: 5, score: 0 });
+  assert.equal(pub.steps[0].title, "Founding Engineer");
+  assert.equal(pub.steps[0].when, "2025 – Present");
+  const famous = makeRound(me, { stats, daily: true, multiplier: 1 });
+  assert.equal(famous.revealed, 1);
+  assert.notEqual(famous.order[0], order[0]); // well-known picks open mid-specific
+});
+
+test("fuzzy names: typos, accents, nicknames, unique last name, did-you-mean", () => {
+  const ps = [mkP("a", [["x"]], { displayName: "Alexandra Kowalski", fullName: "Alexandra Kowalski" }), mkP("b", [["x"]], { displayName: "Jose Garcia", fullName: "José García" }), mkP("c", [["x"]], { displayName: "Michael Smith", fullName: "Michael Smith" }), mkP("d", [["x"]], { displayName: "Michelle Smith", fullName: "Michelle Smith" })];
+  const fc = firstNameCounts(ps), lc = lastNameCounts(ps);
+  assert.equal(matchName("Alexandra Kowalsky", ps[0], fc, lc), "yes");
+  assert.equal(matchName("jose garcia", ps[1], fc, lc), "yes");
+  assert.equal(matchName("Kowalski", ps[0], fc, lc), "yes");        // unique last name
+  assert.equal(matchName("Smith", ps[2], fc, lc), "no");          // ambiguous
+  assert.equal(matchName("Mike Smith", ps[2], fc, lc), "yes");      // nickname group
+  assert.equal(matchName("Mike Smith", ps[3], fc, lc), "no");
+  assert.equal(didYouMean("Alexandrea Kowalsky", ps), "Alexandra Kowalski");
+  assert.equal(didYouMean("zzz", ps), null);
+});

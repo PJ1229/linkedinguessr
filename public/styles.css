@@ -334,3 +334,9 @@ canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: bloc
 .board .rk{width:22px;color:#6e6e73;font-weight:700}.board .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .board .mine{margin:8px 0 0;font-size:13px;color:#515154}
 .comeback{margin:10px 0;text-align:center;font-size:14px;color:#515154}.comeback b{font-variant-numeric:tabular-nums;color:#1d1d1f}
+
+.sugg .dym{color:var(--ink-2);font-size:13px;padding:0 6px;align-self:center}
+.verdict .fixed{display:block;margin-top:6px;font-size:14px;color:var(--ink-2)}
+.verdict .fixed mark{background:rgba(254,205,25,.35);color:inherit;border-radius:4px;padding:0 4px;font-weight:700}
+
+.clue .when{margin:2px 0 0;font-size:13px;font-weight:600;color:#6e6e73;font-variant-numeric:tabular-nums}

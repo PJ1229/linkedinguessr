@@ -39,7 +39,10 @@ export function validateProfileInput(input, { verbatim = false, strictOrg = true
     if (desc.length > LIMITS.desc) errors.push(`Step ${i + 1}: description is too long`);
     if (!verbatim && LINKISH.test(desc)) errors.push(`Step ${i + 1}: no links in descriptions`);
     if (!Number.isFinite(years) || years < 0 || years > LIMITS.maxYears) errors.push(`Step ${i + 1}: years must be 0–${LIMITS.maxYears}`);
-    return { order: i + 1, title, ...(org ? { org } : {}), ...(desc ? { desc } : {}), orgType: orgType || "other", years: Math.round(years * 2) / 2 };
+    // Dates as shown on the profile ("Jun – Aug 2024", "2021 – 2025"); anything odd is simply dropped, never an error.
+    const whenRaw = clean(c?.when, 40);
+    const when = /^[\p{L}\p{N} –—\-\/.,]{3,40}$/u.test(whenRaw) && /\d{4}/.test(whenRaw) ? whenRaw : "";
+    return { order: i + 1, title, ...(org ? { org } : {}), ...(when ? { when } : {}), ...(desc ? { desc } : {}), orgType: orgType || "other", years: Math.round(years * 2) / 2 };
   });
 
   const bio = clean(input.bio, LIMITS.bio);

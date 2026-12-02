@@ -2,8 +2,8 @@
 // Everything outside /api/* is a static asset served by env.ASSETS.
 import { validateProfileInput, LIMITS } from "./lib/profile.js";
 import { ORG_TYPES, FIELDS, SUGGESTED_TAGS } from "./lib/taxonomy.js";
-import { makeRound, publicRound, applyGuess, buildSteps, shuffle, seeded, ROUNDS_PER_GAME } from "./lib/game.js";
-import { suggest, firstNameCounts } from "./lib/names.js";
+import { buildClueStats, makeRound, publicRound, applyGuess, buildSteps, shuffle, seeded, ROUNDS_PER_GAME } from "./lib/game.js";
+import { suggest, didYouMean, firstNameCounts, lastNameCounts } from "./lib/names.js";
 import { schoolsOf, schoolKey } from "./lib/schools.js";
 const UMICH = "university of michigan";
 import { popularity, isTech, composeDaily, dailyMultiplier, dailyLabel, fieldBucket, bucketLabel, BUCKETS } from "./lib/signal.js";
@@ -329,9 +329,11 @@ async function startGame(request, env) {
 
   const isDaily = state.mode === "daily"; // dailies are the same for everyone: the niche bonus comes from how well known the person is, not from who you know
   const degrees = player && !isDaily ? await degreesForPlayer(env, player.id) : new Map();
+  const stats = buildClueStats([...all, ...(await activeFigures(env))]); // how rare each org/title is: rare clues go first
+  const bucketSchool = isDaily && state.daily.kind === "local" ? state.daily.school : null;
   state.rounds = picks.map(p => {
-    if (isDaily) { const m = state.daily.mult?.[p.id] ?? dailyMultiplier(popularity(p)); return makeRound(p, { pool: decoyPool, multiplier: m, niche: dailyLabel(m) }); }
-    return makeRound(p, { pool: decoyPool, degree: player ? degrees.get(p.id) ?? null : null, loggedIn: !!player });
+    if (isDaily) { const m = state.daily.mult?.[p.id] ?? dailyMultiplier(popularity(p)); return makeRound(p, { pool: decoyPool, multiplier: m, niche: dailyLabel(m), daily: true, stats, bucketSchool }); }
+    return makeRound(p, { pool: decoyPool, degree: player ? degrees.get(p.id) ?? null : null, loggedIn: !!player, stats });
   });
   const id = randomToken(16);
   await env.DB.prepare("INSERT INTO games (id, player_id, state) VALUES (?, ?, ?)").bind(id, player?.id || null, JSON.stringify(state)).run();
@@ -372,7 +374,8 @@ async function gameAction(request, env, id, action) {
     if (mode === "typed" && !text) return err(400, "Type a name");
     const p = await profileById(env, r.profileId);
     if (!p || p.status === "removed") return err(409, "This profile was removed. Skip to the next round.");
-    const res = applyGuess(r, p, { mode, optionId: body.optionId, text }, firstNameCounts([...(await activeProfiles(env)), ...(await activeFigures(env))]));
+    const pool = [...(await activeProfiles(env)), ...(await activeFigures(env))];
+    const res = applyGuess(r, p, { mode, optionId: body.optionId, text }, firstNameCounts(pool), lastNameCounts(pool));
     if (res.status === "invalid") return err(400, "Pick one of the choices");
     if (res.status === "need-initial") return json({ ...(await gameView(env, g)), feedback: { status: "need-initial", message: "A few people share that first name. Add a last initial, like “Maya R.”" } });
     if (r.done) await finishRound(env, g, r);
@@ -399,7 +402,10 @@ async function names(request, env, url) {
   if (!(await rateLimit(env, `names:${await clientKey(request, env)}`, 1500, 3600))) return err(429, "Slow down a little.");
   const q = (url.searchParams.get("q") || "").slice(0, 40);
   if (!/^[\p{L}\s.'’-]{1,40}$/u.test(q)) return json({ names: [] });
-  return json({ names: suggest(q, [...(await activeProfiles(env)), ...(await activeFigures(env))]) });
+  const pool = [...(await activeProfiles(env)), ...(await activeFigures(env))]; // the WHOLE pool, never just today's answer
+  const found = suggest(q, pool);
+  const dym = found.length ? null : didYouMean(q, pool);
+  return json({ names: found, ...(dym ? { didYouMean: dym } : {}) });
 }
 
 async function stumpers(env) {

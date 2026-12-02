@@ -215,7 +215,9 @@ function renderGame() {
       const mine = ++seq;
       try {
         const d = await api(`/api/names?q=${encodeURIComponent(q)}`);
-        if (mine !== seq || !d.names.length) return hideSugg();
+        if (mine !== seq) return;
+        if (!d.names.length && d.didYouMean) { sugg.innerHTML = `<span class="dym">Did you mean</span><button type="button" role="option" class="sg">${esc(d.didYouMean)}</button><span class="dym">?</span>`; sugg.hidden = false; return; }
+        if (!d.names.length) return hideSugg();
         sugg.innerHTML = d.names.map(n => `<button type="button" role="option" class="sg">${esc(n)}</button>`).join(""); sugg.hidden = false;
       } catch { hideSugg(); }
     }, 120);
@@ -249,7 +251,7 @@ function renderGame() {
 
 function clueCard(c, cls = "") {
   const desc = c.desc ? descBlock(c.desc) : "";
-  return `<div class="clue ${cls}" data-n="${c.order}"><span class="yrs">${yrs(c.years)}</span><h3>${esc(c.title)}</h3>${c.org ? `<p class="org"><b>${esc(c.org)}</b></p>` : ""}${desc}</div>`;
+  return `<div class="clue ${cls}" data-n="${c.order}"><span class="yrs">${yrs(c.years)}</span><h3>${esc(c.title)}</h3>${c.org ? `<p class="org"><b>${esc(c.org)}</b></p>` : ""}${c.when ? `<p class="when">${esc(c.when)}</p>` : ""}${desc}</div>`;
 }
 
 // Role descriptions, verbatim; long ones are cut at a word boundary with Show more.
@@ -274,7 +276,7 @@ function renderReveal() {
   const last = r.index >= r.total;
   const source = p.source === "public" ? "Public figure" : p.source === "signup" ? "Opted in through sign-up" : p.source === "seed" ? "Opted in as a connection" : "Dev fixture";
   const verdict = res.solved
-    ? `<b>${res.revealed === 1 ? "First clue! " : "Got them. "}</b>${res.mode === "choice" ? "You picked the right name" : "You named them"} with ${res.revealed} of ${res.steps} clue${res.steps === 1 ? "" : "s"}.`
+    ? `<b>${res.revealed === 1 ? "First clue! " : "Got them. "}</b>${res.mode === "choice" ? "You picked the right name" : "You named them"} with ${res.revealed} of ${res.steps} clue${res.steps === 1 ? "" : "s"}.${res.typed ? ` <span class="fixed">Close enough: you typed “${esc(res.typed)}”, they’re <mark>${esc(p.name)}</mark>. Full points.</span>` : ""}`
     : `<b>Stumped.</b> They were ${esc(p.name)}. ${res.revealed} of ${res.steps} clues used.`;
   const st = rv.stats ? `<p class="stumpstat">${rv.stats.stumpedPct}% of players get stumped by this one${rv.stats.avgClues ? ` · solved in ${rv.stats.avgClues} clues on average` : ""}.</p>` : "";
   shell(`<section class="result ${res.solved ? "win" : "lose"}" aria-label="Round result">
@@ -469,7 +471,7 @@ function removalModal(p) {
 
 // ---------------- join / edit ----------------
 function stepRow(c = {}, i = 0) {
-  return `<div class="step" data-i="${i}" data-desc="${esc(c.desc || "")}">
+  return `<div class="step" data-i="${i}" data-desc="${esc(c.desc || "")}" data-when="${esc(c.when || "")}">
     <input type="text" class="t" maxlength="80" placeholder="Title, e.g. Line Cook" value="${esc(c.title || "")}" aria-label="Step ${i + 1} title">
     <input type="text" class="og" maxlength="100" placeholder="Organization name, e.g. The Michigan Daily" value="${esc(c.org || "")}" aria-label="Step ${i + 1} organization name">
     <input type="number" class="y" min="0" max="50" step="0.5" placeholder="Yrs" value="${c.years ?? ""}" aria-label="Step ${i + 1} years">
@@ -512,7 +514,7 @@ function wireProfileForm(root) {
 function readProfileForm(root) {
   return {
     displayName: root.querySelector("#dn").value.trim(),
-    clues: [...root.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
+    clues: [...root.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, when: s.dataset.when || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
     field: root.querySelector("#fieldsel").value, seniority: root.querySelector("#sen").value || null,
     bio: root.querySelector("#bio").value.trim(), tags: [...root.querySelectorAll('.tag[aria-pressed="true"]')].map(b => b.textContent),
     pivot: root.querySelector("#pivot").checked, linkedinUrl: root.querySelector("#li").value.trim() || null,
@@ -725,7 +727,7 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
   });
   root.querySelector("#submit").onclick = async () => {
     const btn = root.querySelector("#submit"); btn.disabled = true;
-    const body = { clues: [...steps.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
+    const body = { clues: [...steps.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, when: s.dataset.when || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
       linkedinUrl: root.querySelector("#li").value.trim() || null, consent: root.querySelector("#consent").checked };
     try { await api("/api/auth/join", { method: "POST", body }); account = (await api("/api/auth/me")).account; location.hash = "#/me?joined=1"; accountPage(); }
     catch (err) { showErrors(root, err); btn.disabled = false; }

@@ -190,3 +190,27 @@ Languages
 Spanish`, NOW);
   assert.deepEqual(pairs(rows), [["Barista", "Cafe Nero"]]);
 });
+
+test("dates are kept as printed: ranges, same-year ranges, Present, school years", () => {
+  const pdf = parsePdfLines(`Experience
+Google
+Software Engineering Intern
+May 2024 - August 2024 (4 months)
+Mountain View
+Acme
+Founder
+January 2022 - Present (4 years 11 months)
+Education
+University of Michigan
+Bachelor of Science, Computer Engineering · (2021 - 2025)`.split("\n"), NOW);
+  assert.deepEqual(pdf.map(r => r.when).sort(), ["2021 – 2025", "Jan 2022 – Present", "May – Aug 2024"]);
+  const paste = parsePaste(`Experience
+Busser
+Buddy's Pizza · Part-time
+Jul 2022 - Aug 2024 · 2 yrs 2 mos
+Education
+University of Michigan
+Bachelor of Science - BS, Computer Science
+Aug 2024 – May 2028`, NOW);
+  assert.deepEqual(paste.map(r => r.when), ["Jul 2022 – Aug 2024", "Aug 2024 – May 2028"]);
+});

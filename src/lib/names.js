@@ -40,6 +40,38 @@ function lev(a, b) {
   return prev[n];
 }
 
+function jaroWinkler(a, b) {
+  if (a === b) return 1; if (!a || !b) return 0;
+  const range = Math.max(0, Math.floor(Math.max(a.length, b.length) / 2) - 1), ma = [], mb = [];
+  let m = 0;
+  for (let i = 0; i < a.length; i++) for (let j = Math.max(0, i - range); j < Math.min(b.length, i + range + 1); j++) if (!mb[j] && a[i] === b[j]) { ma[i] = mb[j] = true; m++; break; }
+  if (!m) return 0;
+  let t = 0, k = 0;
+  for (let i = 0; i < a.length; i++) if (ma[i]) { while (!mb[k]) k++; if (a[i] !== b[k]) t++; k++; }
+  const j = (m / a.length + m / b.length + (m - t / 2) / m) / 3;
+  let l = 0; while (l < 4 && a[l] && a[l] === b[l]) l++;
+  return j + l * 0.1 * (1 - j);
+}
+// Rough phonetic key for names (Krillion ~ Killian-ish, Catherine ~ Katherine, Shawn ~ Sean): keeps the first letter, drops vowels, folds look-alike consonants.
+export function phon(raw) {
+  let s = norm(raw).replace(/\s/g, "");
+  if (s.length < 3) return s;
+  s = s.replace(/^(kn|gn|pn|wr)/, m => m[1]).replace(/ph/g, "f").replace(/ck|cq/g, "k").replace(/sch/g, "sk").replace(/sh|ch|tch/g, "x").replace(/c(?=[eiy])/g, "s").replace(/[cq]/g, "k")
+    .replace(/z/g, "s").replace(/dg/g, "j").replace(/gh/g, "").replace(/w/g, "").replace(/h(?![aeiou])/g, "").replace(/(?<=.)[aeiouy]/g, "").replace(/(.)\1+/g, "$1");
+  return s;
+}
+// A typo-level match between two name tokens: edit distance scaled to length, Jaro-Winkler, or the same phonetic key.
+function closeTokens(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const L = Math.max(a.length, b.length);
+  if (L < 4) return lev(a, b) === 0;
+  const d = lev(a, b);
+  if (d <= (L >= 9 ? 3 : L >= 6 ? 2 : 1)) return true;
+  if (L >= 5 && jaroWinkler(a, b) >= 0.92) return true;
+  return Math.min(a.length, b.length) >= 4 && phon(a) === phon(b) && phon(a).length >= 3;
+}
+
 // Does a typed first name refer to this first name?
 export function firstMatches(guess, cand) {
   if (!guess || !cand) return false;
@@ -47,10 +79,7 @@ export function firstMatches(guess, cand) {
   if (NICK.get(guess)?.has(cand) || NICK.get(cand)?.has(guess)) return true;
   const [s, l] = guess.length <= cand.length ? [guess, cand] : [cand, guess];
   if (s.length >= 3 && l.startsWith(s)) return true; // dom / dominic, mitch / mitchell
-  const d = lev(guess, cand);
-  if (Math.max(guess.length, cand.length) >= 5 && d <= 1) return true;
-  if (Math.max(guess.length, cand.length) >= 8 && d <= 2) return true;
-  return false;
+  return closeTokens(guess, cand);
 }
 
 function lastMatches(guessLast, candLastTokens) {
@@ -58,8 +87,8 @@ function lastMatches(guessLast, candLastTokens) {
   const c = candLastTokens.join(" ");
   if (!g || !c) return false;
   if (g === c || g === candLastTokens[candLastTokens.length - 1]) return true;
-  const d = lev(g, c), dl = lev(g, candLastTokens[candLastTokens.length - 1]);
-  return Math.min(d, dl) <= (Math.max(g.length, c.length) >= 7 ? 2 : 1);
+  const lastTok = candLastTokens[candLastTokens.length - 1];
+  return closeTokens(g, c) || closeTokens(g, lastTok) || (guessLast.length === 1 && candLastTokens.some(t => closeTokens(guessLast[0], t)));
 }
 
 export function nameParts(profile) {
@@ -74,22 +103,48 @@ export function nameParts(profile) {
 }
 
 // Returns "yes" | "no" | "need-initial". Single-token guesses need the first name to be unique in the deck.
-// firstCounts: Map of normalized first name -> how many active profiles share it.
-export function matchName(raw, profile, firstCounts = new Map()) {
+// firstCounts: Map of normalized first name -> how many active profiles share it. lastCounts (optional) does the same for last names:
+// a single word that is not their first name can still be their LAST name when it is unique in the deck.
+export function matchName(raw, profile, firstCounts = new Map(), lastCounts = null) {
+  return matchDetail(raw, profile, firstCounts, lastCounts).status;
+}
+// Same as matchName, plus `exact` (the typed text was their name as shown, up to case/accents, so no "autocorrected" note is needed).
+export function matchDetail(raw, profile, firstCounts = new Map(), lastCounts = null) {
   const t = tok(raw);
-  if (!t.length) return "no";
+  if (!t.length) return { status: "no", exact: false };
   const p = nameParts(profile);
+  const shown = [norm(profile.fullName), norm(profile.displayName)];
+  const exactText = shown.includes(t.join(" "));
   const first = t[0];
-  if (!p.firsts.some(f => firstMatches(first, f))) return "no";
+  const firstOk = p.firsts.some(f => firstMatches(first, f));
   if (t.length === 1) {
-    const shared = p.firsts.some(f => (firstCounts.get(f) || 0) > 1);
-    return shared ? "need-initial" : "yes";
+    if (firstOk) {
+      const shared = p.firsts.some(f => (firstCounts.get(f) || 0) > 1);
+      return { status: shared ? "need-initial" : "yes", exact: p.firsts.includes(first) };
+    }
+    const last = p.fullLast[p.fullLast.length - 1];
+    if (last && lastCounts && closeTokens(first, last) && (lastCounts.get(last) || 0) === 1) return { status: "yes", exact: first === last };
+    return { status: "no", exact: false };
+  }
+  // "Last First" order is fine too when the first word is their last name and the rest their first
+  if (!firstOk) {
+    const lastToks = p.fullLast;
+    if (lastToks.length && t.length === 2 && closeTokens(t[0], lastToks[lastToks.length - 1]) && p.firsts.some(f => firstMatches(t[1], f))) return { status: "yes", exact: false };
+    return { status: "no", exact: false };
   }
   const last = t.slice(1);
   const lastTok = last[last.length - 1];
-  if (last.length === 1 && lastTok.length === 1) return lastTok === p.initial ? "yes" : "no";
-  if (p.fullLast.length) return lastMatches(last, p.fullLast) ? "yes" : "no";
-  return lastTok[0] === p.initial ? "yes" : "no"; // sign-ups only store an initial
+  let ok;
+  if (last.length === 1 && lastTok.length === 1) ok = lastTok === p.initial;
+  else if (p.fullLast.length) ok = lastMatches(last, p.fullLast);
+  else ok = lastTok[0] === p.initial; // sign-ups only store an initial
+  return { status: ok ? "yes" : "no", exact: ok && (exactText || (last.length === 1 && lastTok.length === 1 && p.firsts.includes(first))) };
+}
+
+export function lastNameCounts(profiles) {
+  const m = new Map();
+  for (const pr of profiles) { const l = nameParts(pr).fullLast; if (l.length) m.set(l[l.length - 1], (m.get(l[l.length - 1]) || 0) + 1); }
+  return m;
 }
 
 export function firstNameCounts(profiles) {
@@ -114,8 +169,28 @@ export function suggest(query, profiles, limit = 6) {
     else if (qt.length > 1 && firstMatches(qt[0], firstTok) && (dn.split(" ").slice(1).join(" ").startsWith(qt.slice(1).join(" ")) || fn.split(" ").slice(1).join(" ").startsWith(qt.slice(1).join(" ")))) score = 2;
     if (score) out.push({ label: p.fullName || p.displayName, score });
   }
+  if (!out.length && q.length >= 3) for (const p of profiles) { const sc = fuzzyScore(q, p); if (sc >= 0.8) out.push({ label: p.fullName || p.displayName, score: sc }); }
   const seen = new Set();
   return out.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label)).filter(o => !seen.has(o.label) && seen.add(o.label)).slice(0, limit).map(o => o.label);
+}
+
+// How close is what the player typed to this person's name? 0..1 over first / last / "first last" with phonetics; used for typo-level suggestions.
+function fuzzyScore(q, p) {
+  const qt = q.split(" ").filter(Boolean);
+  const first = tok(p.displayName)[0] || "", full = tok(p.fullName), last = full.length > 1 ? full[full.length - 1] : "";
+  const sc = (a, b) => !a || !b ? 0 : Math.max(jaroWinkler(a, b), phon(a) === phon(b) && a.length >= 4 ? 0.95 : 0, a.length >= 3 && b.startsWith(a) ? 0.9 : 0);
+  if (qt.length === 1) return Math.max(sc(qt[0], first), sc(qt[0], last) * 0.97);
+  const lq = qt[qt.length - 1];
+  const f = sc(qt[0], first), l = last ? sc(lq, last) : (lq.length === 1 ? (lq === (tok(p.displayName).pop() || "")[0] ? 1 : 0) : 0);
+  return f && l ? (f + l) / 2 : 0;
+}
+// "Did you mean ...?": the closest name in the WHOLE pool (never just the answer), or null when nothing is close.
+export function didYouMean(query, profiles, minScore = 0.86) {
+  const q = norm(query);
+  if (q.length < 3) return null;
+  let best = null;
+  for (const p of profiles) { const sc = fuzzyScore(q, p); if (sc >= minScore && (!best || sc > best.sc)) best = { sc, label: p.fullName || p.displayName }; }
+  return best ? best.label : null;
 }
 
 // Hide the person's own name inside text shown mid-round (bio, titles).
