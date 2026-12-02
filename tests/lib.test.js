@@ -212,3 +212,27 @@ test("For You: same employer beats club beats school+field beats field; shared a
   const round = makeRound(nv, { stats, bucketOrgs: myOrgKeys(me) });
   assert.notEqual(nv.clues[round.order[0]].org, "NVIDIA"); // the shared employer is not clue 1
 });
+
+// ---- famous people: the ramp runs backwards ----
+import { rankCluesFamous, famousProfile, iconicOrgs } from "../src/lib/game.js";
+import { loadFigures } from "../scripts/figures-sql.mjs";
+test("well-known people: clue 1 is never their most-associated org, the iconic role is last", () => {
+  const figs = loadFigures().map(f => ({ ...f, source: "public", displayName: f.fullName }));
+  let checked = 0;
+  for (const f of figs) {
+    if (!famousProfile(f)) continue;
+    checked++;
+    const order = rankCluesFamous(f);
+    assert.deepEqual([...order].sort(), f.clues.map((_, i) => i).sort(), `${f.fullName}: a permutation of all clues`);
+    const { top } = iconicOrgs(f);
+    const iconic = f.clues[top[0].i];
+    const core = String(iconic.org).toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ")[0];
+    const first = f.clues[order[0]];
+    if (core.length >= 4 && f.clues.length > 1) assert.ok(!`${first.title} ${first.org}`.toLowerCase().includes(core), `${f.fullName}: clue 1 mentions ${core}`);
+    assert.ok(order.indexOf(top[0].i) >= order.length - 2, `${f.fullName}: the iconic clue is among the last`);
+  }
+  assert.ok(checked >= 20);
+  // niche / friends keep the friendly lead
+  const demis = figs.find(f => f.fullName === "Demis Hassabis");
+  assert.equal(demis.clues[rankCluesFamous(demis)[0]].org.includes("UCL"), true);
+});
