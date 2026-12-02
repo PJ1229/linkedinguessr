@@ -283,3 +283,37 @@ canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: bloc
 .localpick{display:inline-flex;align-items:center;gap:10px;color:var(--ink-2);font-size:14px}
 .localpick select{background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:10px 14px;font:inherit;max-width:260px}
 .localpick select option{color:#111}
+
+.invitebar{margin:0 0 14px;text-align:center;background:rgba(255,210,31,.14);border:1px solid rgba(255,210,31,.4);border-radius:14px;padding:10px 14px;color:#fff}
+.invitebar a{color:var(--yellow);font-weight:700}
+.btn.wide{display:flex;justify-content:center;width:100%;margin:10px 0}
+.how3{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0;padding:0}
+.how3 li{background:#eef5fc;border-radius:14px;padding:10px 6px;text-align:center;font-size:13px;line-height:1.25;color:#1d1d1f;display:flex;flex-direction:column;align-items:center;gap:6px}
+.how3 svg{width:56px;height:56px}
+.drop{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed #0a66c2;border-radius:16px;padding:22px 14px;margin:12px 0 6px;color:#0a66c2;cursor:pointer;background:#f7fbff;font-size:16px;text-align:center;min-height:64px;justify-content:center}
+.drop.over{background:#dcecfb;border-style:solid}
+.drop small{color:#6e6e73;font-size:13px}
+.drop .touch{display:none}
+@media (hover:none){.drop .desk{display:none}.drop .touch{display:block}}
+.ok.joined{padding:16px}
+.ok.joined .copy input{width:100%}
+#pf .linkbtn{color:#0a66c2;font-weight:600;font-size:15px;padding:10px 4px;min-height:44px}
+#pf > #import .help,#pf .help{font-size:12px;color:#6e6e73;margin:6px 0}
+
+/* mobile polish: 44px tap targets, keyboard-open guess sheet */
+.kbclue{display:none}
+@media (max-width: 700px){
+  .cluebtn{min-height:44px}
+  .guess .grab{min-height:44px}
+  .iconbtn{min-width:44px;min-height:44px}
+  .guess .linkbtn{min-height:44px;display:inline-flex;align-items:center;padding:6px 4px}
+  .guess .hint{align-items:center}
+  .chip{min-height:40px}
+  .tag{min-height:40px;padding-top:8px;padding-bottom:8px}
+  .linkbtn{min-height:40px}
+  body.kb .guess .grab,body.kb .guess .hint,body.kb .guess #giveup,body.kb .guess .opts{display:none}
+  body.kb .guess .sugg > *:nth-child(n+3){display:none}
+  body.kb .kbclue{display:block;font-size:13px;color:var(--ink-2);margin:0 2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.kb .kbclue b{color:var(--yellow);margin-right:6px}
+}
+@media (max-width:700px){.niche{line-height:1.2;padding:6px 12px;font-size:12px}}

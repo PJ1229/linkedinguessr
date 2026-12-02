@@ -119,7 +119,7 @@ Run that file with the MCP `execute` tool, then delete it. Upserts never bring b
 
 ## Admin
 
-`node scripts/admin-sql.mjs <command>` prints the SQL to run against D1:
+`node scripts/admin-sql.mjs <command>` prints the SQL to run against D1: (`signups` prints counts only: total sign-ins and how many opted in as a playable profile; never names or emails.)
 
 - `removals`: open removal requests
 - `remove <id>`: remove for good (wipes the data, keeps a tombstone so a re-seed skips them)

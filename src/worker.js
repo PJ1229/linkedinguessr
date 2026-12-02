@@ -7,7 +7,7 @@ import { suggest, firstNameCounts } from "./lib/names.js";
 import { schoolsOf } from "./lib/schools.js";
 import { buildAdjacency, degreesFrom } from "./lib/graph.js";
 import { MAX_POINTS, CHOICE_CAP } from "./lib/scoring.js";
-import { linkedinEnabled, linkedinStart, linkedinCallback, authMe, authLogout, authJoin, authLink, sessionProfile, recordDaily, deleteAccountFor } from "./auth.js";
+import { linkedinEnabled, linkedinStart, linkedinCallback, authMe, authLogout, authJoin, authEvent, authLink, sessionProfile, recordDaily, deleteAccountFor } from "./auth.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 export const json = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
@@ -506,6 +506,7 @@ export async function handleApi(request, env, url) {
   if (path === "/api/auth/me" && m === "GET") return authMe(request, env);
   if (path === "/api/auth/logout" && m === "POST") return authLogout(request, env);
   if (path === "/api/auth/join" && m === "POST") return authJoin(request, env);
+  if (path === "/api/auth/event" && m === "POST") return authEvent(request, env);
   if (path === "/api/auth/link" && m === "POST") return authLink(request, env);
   if (path === "/api/signup" && m === "POST") return signup(request, env);
   if (path === "/api/me") return me(request, env);

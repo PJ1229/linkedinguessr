@@ -40,6 +40,8 @@ stage() {
   Cache-Control: no-cache
 /styles.css
   Cache-Control: no-cache
+/importer.js
+  Cache-Control: no-cache
 H
   "$VENV/bin/python" - <<'PY'
 import base64, json, os, pathlib

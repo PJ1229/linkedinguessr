@@ -180,6 +180,19 @@ export async function authJoin(request, env) {
       status = 'active', consent_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`)
     .bind(v.displayName, safeFullName(a.name) || v.displayName, v.linkedinUrl, JSON.stringify(v.clues), v.bio, JSON.stringify(v.tags), v.field,
       v.clues[v.clues.length - 1].title, v.seniority, v.pivot ? 1 : 0, a.profile_id).run();
+  await env.DB.prepare("UPDATE accounts SET published_at = COALESCE(published_at, datetime('now')) WHERE id = ?").bind(a.id).run().catch(() => {});
+  return json({ ok: true });
+}
+
+// Funnel marks from the import screen: first time only, no content stored. kind: started | imported; method: pdf | paste | hand.
+export async function authEvent(request, env) {
+  const a = await sessionAccount(request, env);
+  if (!a) return err(401, "Sign in first.");
+  const b = await readJson(request).catch(() => ({}));
+  const method = ["pdf", "paste", "hand"].includes(b?.method) ? b.method : null;
+  if (b?.kind === "started") await env.DB.prepare("UPDATE accounts SET import_started_at = COALESCE(import_started_at, datetime('now')) WHERE id = ?").bind(a.id).run();
+  else if (b?.kind === "imported") await env.DB.prepare("UPDATE accounts SET imported_at = COALESCE(imported_at, datetime('now')), import_method = COALESCE(?, import_method) WHERE id = ?").bind(method, a.id).run();
+  else return err(400, "Unknown event");
   return json({ ok: true });
 }
 
