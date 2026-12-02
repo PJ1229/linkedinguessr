@@ -42,79 +42,144 @@ function statusBox(round, total, score, niche) {
     ${niche ? `<div style="text-align:right"><span class="niche ${niche.multiplier > 1 ? "" : "muted"}" title="Niche bonus">${niche.multiplier > 1 ? `×${niche.multiplier} niche bonus · ` : ""}${esc(niche.label)}</span></div>` : ""}</div>`;
 }
 
+// ---------------- streaks (device only) ----------------
+const streakStore = {
+  read() { try { return JSON.parse(localStorage.getItem("lg_daily") || "{}"); } catch { return {}; } },
+  write(v) { localStorage.setItem("lg_daily", JSON.stringify(v)); },
+  dayBefore(day) { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10); },
+  record(day, score) {
+    const s = this.read();
+    if (s.scores?.[day] != null) return s;
+    const streak = s.last === this.dayBefore(day) ? (s.streak || 0) + 1 : 1;
+    const next = { last: day, streak, best: Math.max(s.best || 0, streak), scores: { ...(s.scores || {}), [day]: score } };
+    this.write(next); return next;
+  },
+  current(day) { const s = this.read(); const alive = s.last === day || s.last === this.dayBefore(day); return { streak: alive ? s.streak || 0 : 0, today: s.scores?.[day] ?? null, best: s.best || 0 }; }
+};
+
 // ---------------- home ----------------
 async function home() {
   const n = config?.playableCount ?? 0;
   const me = store.token ? `<a class="chip" href="#/me">Your profile</a>` : `<a class="chip" href="#/join">Add your profile</a>`;
+  const st = streakStore.current(config.day);
+  let hardest = [];
+  try { hardest = (await api("/api/stumpers")).hardest; } catch { /* optional */ }
   shell(`<main class="page"><section class="hero">
-    <h1>Guess the <span>career</span>.</h1>
-    <p>Read someone's path one clue at a time, earliest first. Guess what they do now, their field, or their next move. Fewer clues, more points.</p>
-    <div class="row">${n ? `<button class="btn" id="play">Play · 5 rounds</button>` : ""}<a class="btn ${n ? "ghost" : "yellow"}" href="#/join">Add your profile</a></div>
+    <h1>Who is <span>this</span>?</h1>
+    <p>Read a stranger's career path one clue at a time and name them. Fewer clues, more points. It's someone in your extended network.</p>
+    <div class="row">${n ? `<a class="btn yellow" id="daily" href="#/play?mode=daily">Daily #${config.dailyNumber}${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a><button class="btn" id="play">Play 5 rounds</button>` : ""}<a class="btn ${n ? "ghost" : "yellow"}" href="#/join">Add your profile</a></div>
+    ${n ? `<p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's to keep it"}` : "Same 5 people for everyone each day. Build a streak."}</p>` : ""}
     ${n ? "" : `<div class="empty"><b>The deck is being set up.</b><br>Real, opted-in profiles show up here soon. Add yours and you'll be in the first games.</div>`}
     </section>
     <section class="modes">
-      <div class="mode"><h3>5,000 points a round</h3><p>Each extra clue costs points. Typing the answer earns full points; picking from choices caps at 80%.</p></div>
-      <div class="mode"><h3>Niche bonus</h3><p>Signed-up players get ×1.5 for 2nd connections and ×2 for 3rd and beyond.</p></div>
-      <div class="mode"><h3>Real people, opted in</h3><p>Every profile is someone who agreed to play. Names show at the end of the round.</p></div>
+      <div class="mode"><h3>One goal: the name</h3><p>Clues unlock earliest role first, then field, tags and a bio. Type a name for full points, or pick from 4 for half.</p></div>
+      <div class="mode"><h3>Niche bonus</h3><p>Signed-in players get ×1.5 for 2nd connections and ×2 for 3rd and beyond.</p></div>
+      <div class="mode"><h3>Challenge a friend</h3><p>Finish a game and send the exact same 5 people to a friend. Names never go in the link.</p></div>
     </section>
-    <p class="foot">${n ? `${fmt(n)} profiles in the deck · ` : ""}${me} · <a href="#/privacy">Privacy</a> · Not affiliated with LinkedIn.</p>
+    ${hardest.length ? `<section class="hardest"><h2>Stumped the most players</h2><ol>${hardest.map(h => `<li><b>${esc(h.name)}</b><span>${h.stumpedPct}% stumped${h.avgClues ? ` · ${h.avgClues} clues avg` : ""}</span></li>`).join("")}</ol></section>` : ""}
+    <p class="foot">${n ? `${fmt(n)} people in the deck · ` : ""}${me} · <a href="#/privacy">Privacy</a> · Not affiliated with LinkedIn.</p>
   </main>`);
   document.getElementById("play")?.addEventListener("click", () => { store.game = null; location.hash = "#/play"; });
+  document.getElementById("daily")?.addEventListener("click", () => { store.game = null; });
 }
 
 // ---------------- play ----------------
-let view = null, choice = null;
+let view = null, choice = null, playKey = "";
 
-async function play() {
+async function play(params = new URLSearchParams()) {
+  const mode = params.get("mode") === "daily" ? "daily" : "solo";
+  const code = params.get("c") || "";
+  playKey = mode === "daily" ? "daily" : code ? `c:${code}` : "solo";
   try {
-    view = store.game ? await api(`/api/games/${store.game}`).catch(() => null) : null;
+    let saved = null;
+    try { saved = JSON.parse(store.game || "null"); } catch { /* ignore */ }
+    view = saved && saved.key === playKey ? await api(`/api/games/${saved.id}`).catch(() => null) : null;
     if (!view || view.finished && !view.summary) view = null;
     if (!view) {
-      view = await api("/api/games", { method: "POST" });
+      const body = mode === "daily" ? { mode: "daily" } : code ? { challenge: code } : {};
+      view = await api("/api/games", { method: "POST", body });
       if (view.empty) { store.game = null; config.playableCount = 0; return home(); }
     }
-    store.game = view.gameId;
+    store.game = JSON.stringify({ key: playKey, id: view.gameId });
     renderGame();
   } catch (e) { shell(`<main class="page"><div class="panel"><h1>Couldn't start a game</h1><p class="sub">${esc(e.message)}</p><a class="btn" href="#/">Back</a></div></main>`); }
 }
 
+function stepCard(s, i) {
+  if (s.kind === "clue") return clueCard({ ...s, order: i + 1 });
+  if (s.kind === "field") return `<div class="clue" data-n="${i + 1}"><span class="yrs">Field</span><h3>${esc(s.value)}</h3><p>Their world</p></div>`;
+  if (s.kind === "tags") return `<div class="clue" data-n="${i + 1}"><span class="yrs">Tags</span><div class="tagrow">${s.value.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>`;
+  return `<div class="clue" data-n="${i + 1}"><span class="yrs">Bio</span><p class="bioq">“${esc(s.value)}”</p></div>`;
+}
+
 function renderGame() {
   if (view.finished) return renderSummary(view.summary);
+  if (view.round.missing) {
+    shell(`<main class="page"><div class="panel"><h1>This person asked to be removed</h1><p class="sub">Skipping them.</p><button class="btn" id="skip">Next</button></div></main>`, { status: statusBox(view.round.index, view.round.total, view.round.score, null) });
+    document.getElementById("skip").onclick = async () => { view = await api(`/api/games/${view.gameId}/next`, { method: "POST" }); renderGame(); };
+    return;
+  }
   if (view.reveal) return renderReveal();
   const r = view.round;
   choice = null;
   const locked = r.available - r.revealed;
-  const clues = r.clues.map(c => clueCard(c)).join("") +
-    Array.from({ length: locked }, (_, i) => `<div class="clue locked" data-n="${r.revealed + i + 1}"><h3>Locked clue</h3><p>Reveal it for fewer points</p></div>`).join("") +
-    (r.type === "field" ? "" : `<div class="clue mystery" data-n="?"><h3>${r.type === "next" ? "What's their next move?" : "Where are they now?"}</h3><p>This is what you're guessing</p></div>`);
-  const drop = Math.round(5000 * r.niche.multiplier / r.available);
+  const cards = r.steps.map((s, i) => stepCard(s, i)).join("") +
+    Array.from({ length: locked }, (_, i) => `<div class="clue locked" data-n="${r.revealed + i + 1}"><h3>Locked clue</h3><p>Unlock it for fewer points</p></div>`).join("") +
+    `<div class="clue mystery" data-n="?"><h3>Who is this?</h3><p>Type their name, like “Maya R.”</p></div>`;
+  const drop = Math.max(0, r.potential.typed - r.potential.next);
+  const banner = view.mode === "daily" ? `Daily #${view.daily.number}` : view.mode === "challenge" ? "Friend challenge" : "";
   shell(`<main class="play" id="main">
-      <div class="prompt"><div class="kicker">Round ${r.index} · ${r.type === "field" ? "Field" : r.type === "next" ? "Next move" : "Current role"}</div><h1>${esc(r.prompt)}</h1></div>
-      <section class="path" aria-label="Career clues, earliest first">${clues}</section>
+      <div class="prompt"><div class="kicker">${banner ? `${esc(banner)} · ` : ""}Round ${r.index} of ${r.total} · Clue ${r.revealed} of ${r.available}</div><h1>Who is this?</h1></div>
+      <section class="path" aria-label="Clues, earliest first">${cards}</section>
     </main>
     <button class="cluebtn" id="clue" ${locked ? "" : "disabled"}>＋ Next clue <small>${locked ? `−${fmt(drop)} pts` : "none left"}</small></button>
-    <form class="guess" id="guess" autocomplete="off">
-      <button type="button" class="grab" id="grab" aria-expanded="false">Make your guess</button>
-      <div class="opts" role="group" aria-label="Choices">${r.options.map(o => `<button type="button" class="opt" data-id="${esc(o.id)}" aria-pressed="false">${esc(o.label)}</button>`).join("")}</div>
-      <div class="typed"><input id="typed" name="typed" maxlength="120" placeholder="${r.type === "field" ? "Type a field…" : "Type a job title…"}" aria-label="Type your guess"></div>
-      <button class="guessbtn" id="go" disabled>Guess</button>
-      <div class="hint"><span>Type: up to ${fmt(r.potential.typed)}</span><span>Pick: up to ${fmt(r.potential.choice)}</span></div>
+    <form class="guess open" id="guess" autocomplete="off">
+      <button type="button" class="grab" id="grab" aria-expanded="true">Make your guess</button>
+      <div class="sugg" id="sugg" role="listbox" hidden></div>
+      <div class="typed"><input id="typed" name="typed" maxlength="60" placeholder="Type a name…" aria-label="Type their name" autocapitalize="words" spellcheck="false" enterkeyhint="go"><button class="guessbtn" id="go" disabled>Guess</button></div>
+      <div class="hint"><span>Type: <b>${fmt(r.potential.typed)}</b></span><button type="button" class="linkbtn" id="showopts">Pick from 4 · ${fmt(r.potential.choice)}</button></div>
+      <div class="opts" id="opts" role="group" aria-label="Name choices" hidden>${r.options.map(o => `<button type="button" class="opt" data-id="${esc(o.id)}" ${r.eliminated.includes(o.id) ? "disabled" : ""}>${esc(o.label)}</button>`).join("")}</div>
+      <button type="button" class="linkbtn dim" id="giveup">I give up</button>
     </form>`, { status: statusBox(r.index, r.total, r.score, r.niche) });
 
-  const form = document.getElementById("guess"), go = document.getElementById("go"), typed = document.getElementById("typed");
-  const sync = () => { go.disabled = !(choice || typed.value.trim()); };
-  form.querySelectorAll(".opt").forEach(b => b.addEventListener("click", () => {
-    choice = b.dataset.id; typed.value = "";
-    form.querySelectorAll(".opt").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
-    form.classList.add("open"); sync();
-  }));
-  typed.addEventListener("input", () => { if (typed.value) { choice = null; form.querySelectorAll(".opt").forEach(x => x.setAttribute("aria-pressed", "false")); } sync(); });
+  const form = document.getElementById("guess"), go = document.getElementById("go"), typed = document.getElementById("typed"), sugg = document.getElementById("sugg");
+  const opts = document.getElementById("opts");
+  const sync = () => { go.disabled = !typed.value.trim(); };
+  let seq = 0, timer = null;
+  const hideSugg = () => { sugg.hidden = true; sugg.innerHTML = ""; };
+  typed.addEventListener("input", () => {
+    sync(); clearTimeout(timer);
+    const q = typed.value.trim();
+    if (q.length < 2) return hideSugg();
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      try {
+        const d = await api(`/api/names?q=${encodeURIComponent(q)}`);
+        if (mine !== seq || !d.names.length) return hideSugg();
+        sugg.innerHTML = d.names.map(n => `<button type="button" role="option" class="sg">${esc(n)}</button>`).join(""); sugg.hidden = false;
+      } catch { hideSugg(); }
+    }, 120);
+  });
+  sugg.addEventListener("mousedown", e => e.preventDefault());
+  sugg.addEventListener("click", e => { const b = e.target.closest(".sg"); if (!b) return; typed.value = b.textContent; hideSugg(); sync(); typed.focus(); });
   document.getElementById("grab").addEventListener("click", e => { const open = form.classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", String(open)); });
-  form.addEventListener("submit", async e => {
-    e.preventDefault(); if (go.disabled) return; go.disabled = true;
-    const body = choice ? { mode: "choice", optionId: choice } : { mode: "typed", text: typed.value.trim() };
-    try { view = await api(`/api/games/${view.gameId}/guess`, { method: "POST", body }); renderGame(); }
-    catch (err) { toast(err.message); go.disabled = false; }
+  document.getElementById("showopts").addEventListener("click", () => { opts.hidden = !opts.hidden; });
+
+  const submit = async body => {
+    go.disabled = true;
+    try {
+      const prev = view.round.revealed;
+      view = await api(`/api/games/${view.gameId}/guess`, { method: "POST", body });
+      const fb = view.feedback;
+      if (fb?.status === "need-initial") { toast(fb.message); renderGame(); return; }
+      if (fb?.status === "wrong") { renderGame(); toast("Not them · new clue unlocked"); document.getElementById("guess")?.classList.add("shake"); return; }
+      renderGame();
+    } catch (err) { toast(err.message); sync(); }
+  };
+  form.addEventListener("submit", e => { e.preventDefault(); if (!go.disabled) submit({ mode: "typed", text: typed.value.trim() }); });
+  opts.addEventListener("click", e => { const b = e.target.closest(".opt"); if (b && !b.disabled) submit({ mode: "choice", optionId: b.dataset.id }); });
+  document.getElementById("giveup").addEventListener("click", async () => {
+    try { view = await api(`/api/games/${view.gameId}/giveup`, { method: "POST" }); renderGame(); } catch (err) { toast(err.message); }
   });
   document.getElementById("clue").addEventListener("click", async () => {
     try { view = await api(`/api/games/${view.gameId}/clue`, { method: "POST" }); renderGame(); document.querySelector(".clue:not(.locked):not(.mystery):last-of-type")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
@@ -131,30 +196,32 @@ function renderReveal() {
   const p = rv.profile, res = rv.result;
   const max = 5000 * rv.niche.multiplier;
   const last = r.index >= r.total;
-  const verdict = res.mode === "skip" ? "Skipped" : res.accuracy >= 1 ? "Spot on" : res.accuracy > 0 ? "Close" : "Not quite";
   const source = p.source === "signup" ? "Opted in through sign-up" : p.source === "seed" ? "Opted in as a connection" : "Dev fixture";
-  shell(`<section class="result" aria-label="Round result">
+  const verdict = res.solved
+    ? `<b>${res.revealed === 1 ? "First clue! " : "Got them. "}</b>${res.mode === "choice" ? "You picked the right name" : "You named them"} with ${res.revealed} of ${res.steps} clue${res.steps === 1 ? "" : "s"}.`
+    : `<b>Stumped.</b> They were ${esc(p.name)}. ${res.revealed} of ${res.steps} clues used.`;
+  const st = rv.stats ? `<p class="stumpstat">${rv.stats.stumpedPct}% of players get stumped by this one${rv.stats.avgClues ? ` · solved in ${rv.stats.avgClues} clues on average` : ""}.</p>` : "";
+  shell(`<section class="result ${res.solved ? "win" : "lose"}" aria-label="Round result">
     <div class="top"><div class="inner">
-      <div class="who"><div class="avatar">${esc(initials(p.name))}</div>
+      <div class="who burst"><div class="avatar">${esc(initials(p.name))}</div>
         <div><h2>${esc(p.name)}</h2><p>${esc(p.field || "")}${p.field ? " · " : ""}${esc(source)}</p></div>
         <div class="links">${p.linkedinUrl ? `<a class="chip li" href="${esc(p.linkedinUrl)}" target="_blank" rel="noopener noreferrer nofollow">View on LinkedIn ↗</a>` : ""}
           <button class="linkbtn" id="removeme">Is this you? Remove me</button></div></div>
-      ${p.bio ? `<p style="max-width:760px;margin:0 auto 14px;color:var(--ink-2)">“${esc(p.bio)}”</p>` : ""}
-      <section class="path">${p.clues.map(c => clueCard(c, c.highlight ? "answer" : "")).join("")}</section>
+      ${p.bio ? `<p class="revbio">“${esc(p.bio)}”</p>` : ""}
+      <section class="path">${p.clues.map(c => clueCard(c)).join("")}</section>
     </div></div>
     <div class="bottom"><div class="inner">
-      <div class="pts"><div class="big" id="ptsnum">0</div><div class="of">of ${fmt(max)} points${rv.niche.multiplier > 1 ? ` · ×${rv.niche.multiplier} niche bonus (${esc(rv.niche.label)})` : ""}</div></div>
+      <div class="pts"><div class="big" id="ptsnum">0</div><div class="of">of ${fmt(max)} points${rv.niche.multiplier > 1 && res.solved ? ` · ×${rv.niche.multiplier} niche bonus (${esc(rv.niche.label)})` : ""}</div></div>
       <div class="bar" aria-hidden="true"><i id="bar-base"></i><i class="bonus" id="bar-bonus"></i></div>
-      <p class="verdict"><b>${verdict}.</b> ${res.guess ? `You guessed <b>${esc(res.guess)}</b>. ` : ""}The answer was <b>${esc(rv.answer)}</b>. ${r.revealed} of ${r.available} clue${r.available === 1 ? "" : "s"} used.</p>
+      <p class="verdict">${verdict}</p>${st}
       <div class="row"><button class="btn" id="next">${last ? "See results" : "Next round"}</button></div>
     </div></div></section>`, { status: statusBox(r.index, r.total, r.score, null) });
   requestAnimationFrame(() => setTimeout(() => {
-    const bonusPart = res.total - res.base;
-    document.getElementById("bar-bonus").style.width = `${(res.total / max) * 100}%`;
-    document.getElementById("bar-base").style.width = `${(res.base / max) * 100}%`;
-    document.getElementById("bar-base").style.zIndex = 1;
-    if (!bonusPart) document.getElementById("bar-bonus").style.width = "0";
-    countUp(document.getElementById("ptsnum"), res.total);
+    const bb = document.getElementById("bar-bonus"), ba = document.getElementById("bar-base"), num = document.getElementById("ptsnum");
+    if (!bb || !ba || !num) return; // navigated away already
+    bb.style.width = res.points - res.base ? `${(res.points / max) * 100}%` : "0";
+    ba.style.width = `${(res.base / max) * 100}%`; ba.style.zIndex = 1;
+    countUp(num, res.points);
   }, 60));
   document.getElementById("next").addEventListener("click", async () => {
     try { view = await api(`/api/games/${view.gameId}/next`, { method: "POST" }); window.scrollTo(0, 0); renderGame(); } catch (e) { toast(e.message); }
@@ -164,49 +231,74 @@ function renderReveal() {
 
 function countUp(el, to, ms = 1100) {
   const t0 = performance.now();
-  const step = t => { const k = Math.min(1, (t - t0) / ms); el.textContent = fmt(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+  const step = t => { if (!el.isConnected) return; const k = Math.min(1, (t - t0) / ms); el.textContent = fmt(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
   requestAnimationFrame(step);
 }
 
+// One row per round: a 🟨 for each clue before the one that cracked it, then 🟩 (typed), 🟦 (picked) or 🟥 (stumped). Never a name.
+const rowGlyphs = r => {
+  const used = Math.max(1, r.revealed);
+  return Array.from({ length: used }, (_, i) => (i < used - 1 ? "🟨" : r.solved ? (r.mode === "choice" ? "🟦" : "🟩") : "🟥")).join("");
+};
+
+let lastGameId = null;
 function renderSummary(s) {
+  lastGameId = view?.gameId || lastGameId;
   store.game = null;
   const pct = s.max ? s.score / s.max : 0;
+  let streakLine = "";
+  if (s.daily) { const st = streakStore.record(s.daily.day, s.score); streakLine = `🔥 ${st.streak}-day streak`; }
+  const extra = [
+    s.daily ? `Daily #${s.daily.number}${s.daily.beatPct != null ? ` · you beat ${s.daily.beatPct}% of players today` : ` · first player today`}` : "",
+    streakLine,
+    s.challenge ? (s.score > s.challenge.creatorScore ? `You beat your friend’s ${fmt(s.challenge.creatorScore)}!` : s.score === s.challenge.creatorScore ? `Tied your friend’s ${fmt(s.challenge.creatorScore)}` : `Your friend scored ${fmt(s.challenge.creatorScore)}`) : ""
+  ].filter(Boolean);
   shell(`<section class="result summary" aria-label="Final score">
     <div class="top" style="flex:0 0 auto"><div class="inner pts" style="color:#fff">
-      <div class="kicker" style="color:var(--yellow);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px">Game over</div>
+      <div class="kicker" style="color:var(--yellow);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:13px">${s.daily ? `Daily #${s.daily.number}` : "Game over"}</div>
       <div class="big" id="ptsnum">0</div><div style="color:var(--ink-2);margin-top:6px">of ${fmt(s.max)} possible${s.loggedIn ? "" : " · sign up to earn niche bonuses"}</div>
+      ${extra.map(x => `<div class="extra">${esc(x)}</div>`).join("")}
     </div></div>
     <div class="bottom" style="flex:1 0 auto"><div class="inner">
       <div class="bar"><i id="bar-base"></i></div>
-      <table class="rounds"><thead><tr><th>#</th><th>Answer</th><th style="text-align:right">Points</th></tr></thead><tbody>
-      ${s.rounds.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.answer)}</b><br><small>${esc(r.name || "")}${r.name ? " · " : ""}${r.type === "field" ? "Field" : r.type === "next" ? "Next move" : "Current role"} · ${r.revealed}/${r.available} clues${r.multiplier > 1 ? ` · ×${r.multiplier}` : ""}</small>
+      <div class="grid" aria-label="Clues used per round">${s.rounds.map(r => `<div class="grow">${rowGlyphs(r)}</div>`).join("")}</div>
+      <table class="rounds"><thead><tr><th>#</th><th>Who</th><th style="text-align:right">Points</th></tr></thead><tbody>
+      ${s.rounds.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name || "Skipped")}</b><br><small>${r.solved ? `Solved with ${r.revealed}/${r.steps} clues` : "Stumped"}${r.multiplier > 1 ? ` · ×${r.multiplier}` : ""}</small>
         <div class="mini"><i style="width:${Math.round((r.points / (5000 * r.multiplier)) * 100)}%"></i></div></td><td class="num">${fmt(r.points)}</td></tr>`).join("")}
       </tbody></table>
       <canvas class="share" id="card" width="1080" height="1350" aria-label="Share card"></canvas>
-      <div class="row"><button class="btn yellow" id="share">Share</button><button class="btn" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
+      <div class="row"><button class="btn yellow" id="share">Share</button><button class="btn" id="challenge">Challenge a friend</button><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
     </div></div></section>`, { status: "" });
-  requestAnimationFrame(() => setTimeout(() => { document.getElementById("bar-base").style.width = `${pct * 100}%`; countUp(document.getElementById("ptsnum"), s.score, 1400); }, 60));
+  requestAnimationFrame(() => setTimeout(() => { const ba = document.getElementById("bar-base"), num = document.getElementById("ptsnum"); if (!ba || !num) return; ba.style.width = `${pct * 100}%`; countUp(num, s.score, 1400); }, 60));
   drawShareCard(document.getElementById("card"), s);
-  document.getElementById("again").addEventListener("click", () => { store.game = null; play(); });
-  document.getElementById("share").addEventListener("click", () => share(s));
+  document.getElementById("again").addEventListener("click", () => { store.game = null; const same = location.hash === "#/play"; location.hash = "#/play"; if (same) play(); });
+  document.getElementById("share").addEventListener("click", () => share(s, false));
+  document.getElementById("challenge").addEventListener("click", () => share(s, true));
 }
 
-function shareText(s) {
-  const blocks = s.rounds.map(r => { const k = r.points / (5000 * r.multiplier); return k >= .8 ? "🟩" : k >= .4 ? "🟨" : k > 0 ? "🟧" : "⬛"; }).join("");
-  return `LinkedInGuessr ${fmt(s.score)} pts\n${blocks}\n${location.origin}`;
+function shareText(s, link) {
+  const head = s.daily ? `LinkedInGuessr Daily #${s.daily.number}` : "LinkedInGuessr";
+  return `${head} · ${fmt(s.score)} pts\n${s.rounds.map(rowGlyphs).join("\n")}\n${link ? "Can you beat me? " : ""}${link || location.origin}`;
 }
 
-async function share(s) {
-  const text = shareText(s);
+async function share(s, challenge) {
+  let link = null;
+  if (challenge) {
+    try {
+      const gid = lastGameId;
+      const { code } = await api("/api/challenges", { method: "POST", body: { gameId: gid } });
+      link = `${location.origin}/#/play?c=${code}`;
+    } catch (e) { return toast(e.message); }
+  }
+  const text = shareText(s, link);
   const canvas = document.getElementById("card");
   try {
     const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
     const file = new File([blob], "linkedinguessr.png", { type: "image/png" });
     if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file], text });
     if (navigator.share) return await navigator.share({ text });
-  } catch { /* fall through to copy */ }
-  await navigator.clipboard?.writeText(text);
-  toast("Score copied");
+  } catch (e) { if (e?.name === "AbortError") return; }
+  try { await navigator.clipboard?.writeText(text); toast(challenge ? "Challenge link copied" : "Score copied"); } catch { toast("Couldn't copy"); }
 }
 
 function drawShareCard(c, s) {
@@ -219,17 +311,20 @@ function drawShareCard(c, s) {
   const font = (w, sz) => `${w} ${sz}px -apple-system, BlinkMacSystemFont, "SF Pro Display", Helvetica, Arial, sans-serif`;
   x.fillStyle = "#fff"; x.font = font(700, 54); x.fillText("LinkedIn", 80, 130);
   const lw = x.measureText("LinkedIn").width; x.fillStyle = "#fecd19"; x.fillText("Guessr", 80 + lw, 130);
-  x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(600, 34); x.fillText("FINAL SCORE", 80, 300);
-  x.fillStyle = "#fff"; x.font = font(800, 190); x.fillText(fmt(s.score), 72, 480);
-  x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(500, 38); x.fillText(`of ${fmt(s.max)} possible`, 80, 545);
+  x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(600, 34); x.fillText(s.daily ? `DAILY #${s.daily.number}` : "WHO'S WHO", 80, 290);
+  x.fillStyle = "#fff"; x.font = font(800, 190); x.fillText(fmt(s.score), 72, 470);
+  x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(500, 38); x.fillText(`of ${fmt(s.max)} possible`, 80, 535);
+  const colors = { y: "#fecd19", g: "#30d158", b: "#0a84ff", r: "#ff453a" };
   s.rounds.forEach((r, i) => {
-    const y = 650 + i * 120, k = Math.max(0, Math.min(1, r.points / (5000 * r.multiplier)));
-    x.fillStyle = "rgba(255,255,255,.12)"; roundRect(x, 80, y, W - 160, 34, 17); x.fill();
-    x.fillStyle = k >= .8 ? "#30d158" : "#fecd19"; if (k > 0) { roundRect(x, 80, y, Math.max(34, (W - 160) * k), 34, 17); x.fill(); }
-    x.fillStyle = "#fff"; x.font = font(600, 32); x.fillText(`Round ${i + 1}`, 80, y - 14);
-    x.textAlign = "right"; x.fillText(`${fmt(r.points)}`, W - 80, y - 14); x.textAlign = "left";
+    const y = 640 + i * 120, used = Math.max(1, r.revealed), sz = 64, gap = 12;
+    x.fillStyle = "rgba(255,255,255,.7)"; x.font = font(600, 34); x.fillText(`${i + 1}`, 80, y + 46);
+    for (let k = 0; k < used; k++) {
+      const end = k === used - 1;
+      x.fillStyle = !end ? colors.y : r.solved ? (r.mode === "choice" ? colors.b : colors.g) : colors.r;
+      roundRect(x, 140 + k * (sz + gap), y, sz, sz, 14); x.fill();
+    }
   });
-  x.fillStyle = "rgba(255,255,255,.55)"; x.font = font(500, 30); x.fillText(location.host, 80, H - 70);
+  x.fillStyle = "rgba(255,255,255,.55)"; x.font = font(500, 30); x.fillText(`${location.host} · can you name them?`, 80, H - 70);
 }
 function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
 
@@ -414,7 +509,7 @@ async function route() {
   if (!config) { try { config = await api("/api/config"); } catch { config = { playableCount: 0, orgTypes: [], fields: [], suggestedTags: [] }; } }
   if (new URLSearchParams(location.search).get("invite")) { store.invite = new URLSearchParams(location.search).get("invite"); }
   const parts = path.split("/").filter(Boolean);
-  if (parts[0] === "play") return play();
+  if (parts[0] === "play") return play(params);
   if (parts[0] === "join") return join(params);
   if (parts[0] === "me") return me(parts[1]);
   if (parts[0] === "privacy") return privacy();

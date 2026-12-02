@@ -9,4 +9,5 @@ mkdirSync(".wrangler", { recursive: true });
 writeFileSync(".wrangler/dev-fixtures.sql", seedSql(fixtures, "fixture").join("\n"));
 const run = file => execFileSync("npx", ["wrangler", "d1", "execute", "linkedinguessr", "--local", "--file", file], { stdio: "inherit" });
 run("migrations/0001_init.sql");
+run("migrations/0002_names.sql");
 run(".wrangler/dev-fixtures.sql");

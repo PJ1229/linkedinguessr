@@ -199,3 +199,44 @@ canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: bloc
   .who .links { margin-left: 0; width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
   .chip { white-space: nowrap; }
 }
+
+/* ---------- name-guessing additions ---------- */
+.streak { margin: 14px 0 0; color: var(--ink-2); font-weight: 600; }
+.hardest { max-width: 760px; margin: 28px auto 0; padding: 18px 20px; border-radius: var(--r); background: rgba(255,255,255,.06); border: 1px solid var(--line); }
+.hardest h2 { margin: 0 0 10px; font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--yellow); }
+.hardest ol { margin: 0; padding-left: 20px; }
+.hardest li { padding: 5px 0; }
+.hardest li span { color: var(--ink-3); margin-left: 8px; font-size: 14px; }
+.tagrow { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.tagrow span { background: #f2f2f7; color: var(--card-ink); border-radius: 999px; padding: 4px 11px; font-size: 14px; font-weight: 600; }
+.bioq { font-size: 17px !important; color: var(--card-ink) !important; font-style: italic; }
+.guess { padding: 12px; }
+.guess .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: none; margin: 10px 0 0; overflow: visible; }
+.guess .opts[hidden], .sugg[hidden] { display: none; }
+.guess:hover .opts, .guess:focus-within .opts, .guess.open .opts { max-height: none; margin: 10px 0 0; }
+.guess:hover, .guess:focus-within, .guess.open { width: 360px; opacity: 1; }
+.opt[disabled] { opacity: .35; text-decoration: line-through; cursor: default; }
+.guess .hint { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--ink-3); font-size: 13px; }
+.guess .hint b { color: var(--yellow); }
+.guess .linkbtn { background: none; color: var(--ink-2); text-decoration: underline; font-size: 13px; padding: 4px 0; }
+.guess .linkbtn.dim { color: var(--ink-3); margin-top: 4px; }
+.typed .guessbtn { position: static; width: auto; margin: 0; padding: 0 18px; border-radius: 12px; }
+.sugg { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.sg { text-align: left; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.12); color: var(--ink); font-weight: 600; font-size: 15px; }
+.sg:hover { background: rgba(254,205,25,.22); }
+.shake { animation: shake .4s; }
+@keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.result .who.burst .avatar { animation: pop .6s cubic-bezier(.2,1.4,.4,1) both; }
+.result.win .who.burst .avatar { box-shadow: 0 0 0 6px rgba(48,209,88,.35), 0 0 40px rgba(48,209,88,.5); }
+.result.lose .who.burst .avatar { box-shadow: 0 0 0 6px rgba(255,69,58,.3); }
+@keyframes pop { from { transform: scale(.2) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.revbio { max-width: 760px; margin: 0 auto 14px; color: var(--ink-2); }
+.stumpstat { margin: 4px 0 10px; color: var(--ink-3); font-size: 14px; }
+.summary .extra { margin-top: 8px; color: var(--yellow); font-weight: 700; }
+.grid { display: flex; flex-direction: column; gap: 4px; align-items: center; margin: 16px 0; font-size: 22px; letter-spacing: 3px; }
+@media (max-width: 640px) {
+  .guess { width: auto !important; }
+  .cluebtn { top: 150px; }
+  .prompt .kicker { padding-right: 150px; font-size: 12px; }
+  .play { padding-bottom: calc(300px + var(--safe-b)); }
+}
