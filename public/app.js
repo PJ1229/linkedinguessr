@@ -55,11 +55,15 @@ const streakStore = {
   read() { try { return JSON.parse(localStorage.getItem("lg_daily") || "{}"); } catch { return {}; } },
   write(v) { localStorage.setItem("lg_daily", JSON.stringify(v)); },
   dayBefore(day) { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10); },
-  record(day, score) {
+  // Any daily (Global or Local) keeps the streak alive; only the Global daily's score is remembered for the home button.
+  record(day, score, isGlobal = true) {
     const s = this.read();
-    if (s.scores?.[day] != null) return s;
-    const streak = s.last === this.dayBefore(day) ? (s.streak || 0) + 1 : 1;
-    const next = { last: day, streak, best: Math.max(s.best || 0, streak), scores: { ...(s.scores || {}), [day]: score } };
+    const first = s.last !== day;
+    let streak = s.streak || 0;
+    if (first) streak = s.last === this.dayBefore(day) ? streak + 1 : 1;
+    const scores = { ...(s.scores || {}) };
+    if (isGlobal && scores[day] == null) scores[day] = score;
+    const next = { last: day, streak, best: Math.max(s.best || 0, streak), scores };
     this.write(next); return next;
   },
   current(day) { const s = this.read(); const alive = s.last === day || s.last === this.dayBefore(day); return { streak: alive ? s.streak || 0 : 0, today: s.scores?.[day] ?? null, best: s.best || 0 }; }
@@ -110,11 +114,13 @@ async function home() {
 let view = null, choice = null, playKey = "", beatTarget = null;
 
 async function play(params = new URLSearchParams()) {
+  const booted = boot();
   const mode = params.get("mode") === "daily" ? "daily" : params.get("mode") === "local" ? "local" : "solo";
   const code = params.get("c") || "";
   // A challenge link to a daily carries the sender's score and the daily number (never a name): it only counts while that daily is the one being played.
   beatTarget = mode !== "solo" && Number(params.get("beat")) > 0 ? { score: Math.round(Number(params.get("beat"))), d: params.get("d") || "" } : null;
   const school = params.get("school") || "", fieldPick = params.get("field") || "";
+  if (mode === "local" && school) { try { localStorage.setItem("lg_school", school); localStorage.setItem("lg_field", fieldPick || "tech"); } catch { /* ignore */ } }
   playKey = mode === "daily" ? "daily" : mode === "local" ? `local:${school}:${fieldPick}` : code ? `c:${code}` : "solo";
   try {
     let saved = null;
@@ -124,9 +130,10 @@ async function play(params = new URLSearchParams()) {
     if (!view) {
       const body = mode === "daily" ? { mode: "daily" } : mode === "local" ? { mode: "local", school, field: fieldPick } : code ? { challenge: code } : {};
       view = await api("/api/games", { method: "POST", body });
-      if (view.empty) { store.game = null; config.playableCount = 0; return home(); }
+      if (view.empty) { await booted; store.game = null; config.playableCount = 0; return home(); }
     }
     store.game = JSON.stringify({ key: playKey, id: view.gameId });
+    await booted;
     renderGame();
   } catch (e) { shell(`<main class="page"><div class="panel"><h1>Couldn't start a game</h1><p class="sub">${esc(e.message)}</p><a class="btn" href="#/">Back</a></div></main>`); }
 }
@@ -317,8 +324,8 @@ function renderSummary(s) {
   const pct = s.max ? s.score / s.max : 0;
   let streakLine = "";
   if (s.daily) {
-    const st = s.daily.kind === "local" ? null : streakStore.record(s.daily.day, s.score);
-    streakLine = s.daily.kind === "local" ? "" : `🔥 ${(s.daily.streak?.streak ?? st.streak)}-day streak`;
+    const st = streakStore.record(s.daily.day, s.score, s.daily.kind !== "local");
+    streakLine = `🔥 ${(s.daily.kind !== "local" && s.daily.streak?.streak) || st.streak}-day streak`;
     if (account && s.daily.streak) account.streak = s.daily.streak.streak;
   }
   const extra = [
@@ -341,6 +348,7 @@ function renderSummary(s) {
         <div class="mini"><i style="width:${Math.round((r.points / (5000 * r.multiplier)) * 100)}%"></i></div></td><td class="num">${fmt(r.points)}</td></tr>`).join("")}
       </tbody></table>
       <canvas class="share" id="card" width="1080" height="1350" aria-label="Share card"></canvas>
+      ${s.daily ? dailyExtras(s) : ""}
       ${!account && config.linkedinLogin ? `<div class="promo"><b>Keep your streak and bring friends in.</b><span>Sign in with LinkedIn in one tap to save streaks, get your invite link, and play people from your circle.</span><a class="btn yellow" href="${esc(loginUrl())}">Sign in with LinkedIn</a></div>` : ""}
       ${s.daily ? `<p class="sub tiny" style="text-align:center">${s.daily.kind === "local" ? "" : "Come back tomorrow for a new Daily and keep your streak. "}The challenge link has no names in it: friends play the same five people and see your score to beat.</p>` : `<a class="btn yellow wide" href="#/play?mode=daily" id="todaycta">Play today's Daily #${config.dailyNumber} · Top tech people</a>`}
       ${account?.inviteCode ? `<div class="promo"><b>Bring friends into your circle</b><span>People who join through your link earn you a niche bonus: ×1.5 for 2nd connections, ×2 for 3rd and beyond.</span><div class="copy"><input type="text" readonly value="${esc(inviteLink(account.inviteCode))}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(inviteLink(account.inviteCode))}">Copy</button></div></div>` : ""}
@@ -348,6 +356,8 @@ function renderSummary(s) {
     </div></div></section>`, { status: "" });
   requestAnimationFrame(() => setTimeout(() => { const ba = document.getElementById("bar-base"), num = document.getElementById("ptsnum"); if (!ba || !num) return; ba.style.width = `${pct * 100}%`; countUp(num, s.score, 1400); }, 60));
   drawShareCard(document.getElementById("card"), s);
+  tickCountdown();
+  document.getElementById("othercta")?.addEventListener("click", () => { store.game = null; });
   document.getElementById("again").addEventListener("click", () => { store.game = null; const same = location.hash === "#/play"; location.hash = "#/play"; if (same) play(); });
   document.getElementById("share").addEventListener("click", () => share(s, !!s.daily));
   wireCopy();
@@ -363,6 +373,24 @@ function dailyLink(s) {
   q.set("beat", String(s.score)); q.set("d", String(d.number));
   return `${location.origin}/${account?.inviteCode ? `?invite=${encodeURIComponent(account.inviteCode)}` : ""}#/play?${q}`;
 }
+
+// After a daily: today's board for this bucket, a countdown to the next daily, and a nudge to play the other daily.
+function untilNextDaily() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Detroit", hourCycle: "h23", hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(new Date()).map(x => [x.type, +x.value]));
+  const left = 86400 - (p.hour * 3600 + p.minute * 60 + p.second);
+  return [Math.floor(left / 3600), Math.floor(left % 3600 / 60), left % 60].map(n => String(n).padStart(2, "0")).join(":");
+}
+function dailyExtras(s) {
+  const d = s.daily, local = d.kind === "local";
+  const rows = (d.board || []).map(r => `<li class="${r.you ? "you" : ""}"><span class="rk">${r.rank}</span><span class="nm">${esc(r.you ? `${r.name === "Guest" ? "You" : r.name} (you)` : r.name)}</span><b>${fmt(r.score)}</b></li>`).join("");
+  const youIn = (d.board || []).some(r => r.you);
+  const board = rows ? `<section class="board" aria-label="Today's leaderboard"><h2>Today · ${esc(local ? d.label || "Local daily" : "Global daily")}</h2><ol>${rows}</ol>${youIn || !d.rank ? "" : `<p class="mine">You: #${d.rank} of ${d.players}</p>`}${d.players > 1 && youIn ? `<p class="mine">${d.players} players today</p>` : ""}</section>` : "";
+  const st = streakStore.current(config.day);
+  const other = local ? (st.today == null ? `<a class="btn secondary wide" href="#/play?mode=daily" id="othercta">Now play the Global daily · Top tech people</a>` : "")
+    : (account || config.playableCount ? `<a class="btn secondary wide" href="#/play?mode=local&school=${encodeURIComponent(localStorage.getItem("lg_school") || "university of michigan")}&field=${encodeURIComponent(localStorage.getItem("lg_field") || "tech")}" id="othercta">Now try your Local daily</a>` : "");
+  return `${board}<div class="comeback"><span>Next daily in</span> <b id="cd">${untilNextDaily()}</b>${st.streak ? ` · keep your 🔥 ${st.streak}-day streak alive` : ""}</div>${other}`;
+}
+function tickCountdown() { const el = document.getElementById("cd"); if (!el) return; el.textContent = untilNextDaily(); setTimeout(tickCountdown, 1000); }
 function shareText(s, link) {
   const head = s.daily ? (s.daily.kind === "local" ? `LinkedInGuessr Local Daily${s.daily.label ? ` · ${s.daily.label}` : ""}` : `LinkedInGuessr Daily #${s.daily.number}`) : "LinkedInGuessr";
   return `${head} · ${fmt(s.score)} pts\n${s.rounds.map(rowGlyphs).join("\n")}\n${link ? "Same five people for everyone today. Can you beat me? " : ""}${link || (account?.inviteCode ? inviteLink(account.inviteCode) : location.origin)}`;
@@ -717,14 +745,21 @@ function privacy() {
 }
 
 // ---------------- router ----------------
+// config + signed-in account load once, in parallel; a game start doesn't wait for them (round 1 appears as soon as /api/games answers).
+let booting = null;
+const boot = () => booting ||= (async () => {
+  const cfg = api("/api/config").catch(() => ({ playableCount: 0, orgTypes: [], fields: [], suggestedTags: [] }));
+  const me = api("/api/auth/me").then(r => r.account).catch(() => null); // fired without waiting for config; ignored when LinkedIn login is off
+  config = await cfg;
+  account = config.linkedinLogin ? await me : null;
+})();
 async function route() {
   const [path, query = ""] = location.hash.replace(/^#/, "").split("?");
   const params = new URLSearchParams(query || location.search);
-  if (!config) { try { config = await api("/api/config"); } catch { config = { playableCount: 0, orgTypes: [], fields: [], suggestedTags: [] }; } }
-  if (account === undefined) { account = null; if (config.linkedinLogin) { try { account = (await api("/api/auth/me")).account; } catch {} } }
   const login = params.get("login");
   if (login) { toast(login === "cancelled" ? "Sign-in cancelled. You can still play as a guest." : "Couldn't sign in with LinkedIn. Try again, or play as a guest."); history.replaceState(null, "", "#/"); params.delete("login"); }
   if (new URLSearchParams(location.search).get("invite")) { store.invite = new URLSearchParams(location.search).get("invite"); }
+  if (path.split("/").filter(Boolean)[0] !== "play") await boot();
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "play") return play(params);
   if (parts[0] === "join") return join(params);
