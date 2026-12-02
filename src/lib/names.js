@@ -121,7 +121,10 @@ export function suggest(query, profiles, limit = 6) {
 // Hide the person's own name inside text shown mid-round (bio, titles).
 // Emails and phone numbers never show in a clue.
 export function scrubPersonal(s) {
-  return String(s ?? "").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "").replace(/\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b/g, "").replace(/[ \t]{2,}/g, " ").trim();
+  // Any sentence that holds an email or phone number is dropped whole ("Reach me at x@y.com for catering." leaves no gap).
+  const EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/, PHONE = /\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b/;
+  return String(s ?? "").split("\n").map(line => line.split(/(?<=[.!?])\s+/).filter(x => !EMAIL.test(x) && !PHONE.test(x)).join(" ").replace(/[ \t]{2,}/g, " ").trim())
+    .filter(Boolean).join("\n").trim();
 }
 
 export function maskNames(text, profile, { glued = false } = {}) {

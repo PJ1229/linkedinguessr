@@ -1,0 +1,1341 @@
+[
+ {
+  "id": "pf-001",
+  "fullName": "Larry Page",
+  "displayName": "Larry Page",
+  "field": "Engineering & Tech",
+  "tags": [
+   "search",
+   "founder",
+   "AI"
+  ],
+  "bio": "Co-founded a search engine from a Stanford dorm project and later led its parent company.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.S., Computer Engineering",
+    "org": "University of Michigan"
+   },
+   {
+    "order": 2,
+    "title": "Ph.D. student, Computer Science",
+    "org": "Stanford University"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder & CEO",
+    "org": "Google",
+    "years": 3.5
+   },
+   {
+    "order": 4,
+    "title": "CEO",
+    "org": "Alphabet Inc."
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Larry_Page",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-002",
+  "fullName": "Sergey Brin",
+  "displayName": "Sergey Brin",
+  "field": "Engineering & Tech",
+  "tags": [
+   "search",
+   "founder",
+   "AI"
+  ],
+  "bio": "Born in Moscow; co-founded a search company with a Stanford classmate.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.S., Mathematics and Computer Science",
+    "org": "University of Maryland, College Park"
+   },
+   {
+    "order": 2,
+    "title": "Ph.D. student, Computer Science",
+    "org": "Stanford University"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder & President of Technology",
+    "org": "Google"
+   },
+   {
+    "order": 4,
+    "title": "President",
+    "org": "Alphabet Inc."
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Sergey_Brin",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-003",
+  "fullName": "Elon Musk",
+  "displayName": "Elon Musk",
+  "field": "Engineering & Tech",
+  "tags": [
+   "rockets",
+   "EVs",
+   "social media"
+  ],
+  "bio": "Serial founder who went from online payments to rockets, electric cars and AI.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.S., Physics and Economics",
+    "org": "University of Pennsylvania"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder",
+    "org": "Zip2"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder",
+    "org": "X.com"
+   },
+   {
+    "order": 4,
+    "title": "Founder & CEO",
+    "org": "SpaceX"
+   },
+   {
+    "order": 5,
+    "title": "CEO",
+    "org": "Tesla, Inc."
+   },
+   {
+    "order": 6,
+    "title": "Founder",
+    "org": "xAI"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Elon_Musk",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-004",
+  "fullName": "Mark Zuckerberg",
+  "displayName": "Mark Zuckerberg",
+  "field": "Engineering & Tech",
+  "tags": [
+   "social media",
+   "founder",
+   "VR"
+  ],
+  "bio": "Launched a college social network from a dorm room in 2004.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Computer Science student",
+    "org": "Harvard University"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder & CEO",
+    "org": "Facebook"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder",
+    "org": "Chan Zuckerberg Initiative"
+   },
+   {
+    "order": 4,
+    "title": "Chairman & CEO",
+    "org": "Meta Platforms"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Mark_Zuckerberg",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-005",
+  "fullName": "Bill Gates",
+  "displayName": "Bill Gates",
+  "field": "Engineering & Tech",
+  "tags": [
+   "software",
+   "philanthropy",
+   "founder"
+  ],
+  "bio": "Co-founded the company behind the world's dominant PC operating system.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Student (left before graduating)",
+    "org": "Harvard University"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder",
+    "org": "Microsoft"
+   },
+   {
+    "order": 3,
+    "title": "CEO",
+    "org": "Microsoft"
+   },
+   {
+    "order": 4,
+    "title": "Co-chair",
+    "org": "Bill & Melinda Gates Foundation"
+   },
+   {
+    "order": 5,
+    "title": "Founder",
+    "org": "Breakthrough Energy"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Bill_Gates",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-006",
+  "fullName": "Steve Jobs",
+  "displayName": "Steve Jobs",
+  "field": "Engineering & Tech",
+  "tags": [
+   "design",
+   "founder",
+   "phones"
+  ],
+  "bio": "Co-founded a garage computer company, was ousted, and later returned to save it.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Student (dropped out)",
+    "org": "Reed College"
+   },
+   {
+    "order": 2,
+    "title": "Technician",
+    "org": "Atari"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder",
+    "org": "Apple Inc."
+   },
+   {
+    "order": 4,
+    "title": "Founder & CEO",
+    "org": "NeXT"
+   },
+   {
+    "order": 5,
+    "title": "CEO",
+    "org": "Pixar"
+   },
+   {
+    "order": 6,
+    "title": "CEO",
+    "org": "Apple Inc."
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Steve_Jobs",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-007",
+  "fullName": "Jeff Bezos",
+  "displayName": "Jeff Bezos",
+  "field": "Engineering & Tech",
+  "tags": [
+   "e-commerce",
+   "space",
+   "founder"
+  ],
+  "bio": "Left a Wall Street job in 1994 to sell books online from his garage.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.S.E., Electrical Engineering and Computer Science",
+    "org": "Princeton University"
+   },
+   {
+    "order": 2,
+    "title": "Vice President",
+    "org": "D. E. Shaw & Co."
+   },
+   {
+    "order": 3,
+    "title": "Founder & CEO",
+    "org": "Amazon"
+   },
+   {
+    "order": 4,
+    "title": "Founder",
+    "org": "Blue Origin"
+   },
+   {
+    "order": 5,
+    "title": "Owner",
+    "org": "The Washington Post"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Jeff_Bezos",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-008",
+  "fullName": "Satya Nadella",
+  "displayName": "Satya Nadella",
+  "field": "Engineering & Tech",
+  "tags": [
+   "cloud",
+   "software",
+   "AI"
+  ],
+  "bio": "Born in Hyderabad; rose through the cloud business to lead one of the largest companies in the world.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.E., Electronics and Communication Engineering",
+    "org": "Manipal Institute of Technology"
+   },
+   {
+    "order": 2,
+    "title": "M.S., Computer Science",
+    "org": "University of Wisconsin–Milwaukee"
+   },
+   {
+    "order": 3,
+    "title": "Technology staff member",
+    "org": "Sun Microsystems"
+   },
+   {
+    "order": 4,
+    "title": "M.B.A.",
+    "org": "University of Chicago Booth School of Business"
+   },
+   {
+    "order": 5,
+    "title": "Executive Vice President, Cloud and Enterprise",
+    "org": "Microsoft"
+   },
+   {
+    "order": 6,
+    "title": "Chief Executive Officer",
+    "org": "Microsoft"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Satya_Nadella",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-009",
+  "fullName": "Sundar Pichai",
+  "displayName": "Sundar Pichai",
+  "field": "Engineering & Tech",
+  "tags": [
+   "search",
+   "browsers",
+   "AI"
+  ],
+  "bio": "Grew up in Chennai; led the company's browser and then became CEO of its parent.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.Tech., Metallurgical Engineering",
+    "org": "Indian Institute of Technology Kharagpur"
+   },
+   {
+    "order": 2,
+    "title": "M.S., Materials Science and Engineering",
+    "org": "Stanford University"
+   },
+   {
+    "order": 3,
+    "title": "M.B.A.",
+    "org": "Wharton School"
+   },
+   {
+    "order": 4,
+    "title": "Management consultant",
+    "org": "McKinsey & Company"
+   },
+   {
+    "order": 5,
+    "title": "Product manager",
+    "org": "Google"
+   },
+   {
+    "order": 6,
+    "title": "CEO",
+    "org": "Alphabet Inc."
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Sundar_Pichai",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-010",
+  "fullName": "Tim Cook",
+  "displayName": "Tim Cook",
+  "field": "Engineering & Tech",
+  "tags": [
+   "operations",
+   "phones",
+   "hardware"
+  ],
+  "bio": "An operations specialist who took over the world's most valuable company from its founder.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.S., Industrial Engineering",
+    "org": "Auburn University"
+   },
+   {
+    "order": 2,
+    "title": "Director of North American Fulfillment",
+    "org": "IBM"
+   },
+   {
+    "order": 3,
+    "title": "M.B.A.",
+    "org": "Duke University"
+   },
+   {
+    "order": 4,
+    "title": "Vice President, Corporate Materials",
+    "org": "Compaq"
+   },
+   {
+    "order": 5,
+    "title": "Senior Vice President, Worldwide Operations",
+    "org": "Apple Inc."
+   },
+   {
+    "order": 6,
+    "title": "Chief Executive Officer",
+    "org": "Apple Inc."
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Tim_Cook",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-011",
+  "fullName": "Sam Altman",
+  "displayName": "Sam Altman",
+  "field": "Engineering & Tech",
+  "tags": [
+   "AI",
+   "startups",
+   "investing"
+  ],
+  "bio": "Dropped out of college to start a location app, then ran the best-known startup accelerator.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Computer Science student (dropped out)",
+    "org": "Stanford University"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder & CEO",
+    "org": "Loopt"
+   },
+   {
+    "order": 3,
+    "title": "President",
+    "org": "Y Combinator"
+   },
+   {
+    "order": 4,
+    "title": "Co-founder",
+    "org": "OpenAI"
+   },
+   {
+    "order": 5,
+    "title": "CEO",
+    "org": "OpenAI"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Sam_Altman",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-012",
+  "fullName": "Jensen Huang",
+  "displayName": "Jensen Huang",
+  "field": "Engineering & Tech",
+  "tags": [
+   "chips",
+   "GPUs",
+   "AI"
+  ],
+  "bio": "Born in Taiwan; started his career washing dishes and now leads the company behind AI's key chips.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Dishwasher and busboy",
+    "org": "Denny's"
+   },
+   {
+    "order": 2,
+    "title": "B.S., Electrical Engineering",
+    "org": "Oregon State University"
+   },
+   {
+    "order": 3,
+    "title": "Microprocessor designer",
+    "org": "Advanced Micro Devices"
+   },
+   {
+    "order": 4,
+    "title": "Director of CoreWare",
+    "org": "LSI Logic"
+   },
+   {
+    "order": 5,
+    "title": "Co-founder & CEO",
+    "org": "Nvidia"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Jensen_Huang",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-013",
+  "fullName": "Lisa Su",
+  "displayName": "Lisa Su",
+  "field": "Engineering & Tech",
+  "tags": [
+   "chips",
+   "semiconductors",
+   "hardware"
+  ],
+  "bio": "Earned three degrees in electrical engineering and turned a struggling chipmaker around as its CEO.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Ph.D., Electrical Engineering",
+    "org": "Massachusetts Institute of Technology"
+   },
+   {
+    "order": 2,
+    "title": "Member of technical staff",
+    "org": "Texas Instruments"
+   },
+   {
+    "order": 3,
+    "title": "Vice President, Semiconductor Research and Development Center",
+    "org": "IBM"
+   },
+   {
+    "order": 4,
+    "title": "Senior Vice President & General Manager, Networking and Multimedia",
+    "org": "Freescale Semiconductor"
+   },
+   {
+    "order": 5,
+    "title": "Chief Executive Officer",
+    "org": "Advanced Micro Devices"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Lisa_Su",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-014",
+  "fullName": "Susan Wojcicki",
+  "displayName": "Susan Wojcicki",
+  "field": "Engineering & Tech",
+  "tags": [
+   "video",
+   "advertising",
+   "internet"
+  ],
+  "bio": "Her garage became the first office of a search company; she later ran the world's biggest video site.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Consultant",
+    "org": "Bain & Company"
+   },
+   {
+    "order": 2,
+    "title": "Marketing Manager (Google's 16th employee)",
+    "org": "Google"
+   },
+   {
+    "order": 3,
+    "title": "Senior Vice President, Advertising",
+    "org": "Google"
+   },
+   {
+    "order": 4,
+    "title": "CEO",
+    "org": "YouTube"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Susan_Wojcicki",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-015",
+  "fullName": "Sheryl Sandberg",
+  "displayName": "Sheryl Sandberg",
+  "field": "Engineering & Tech",
+  "tags": [
+   "operations",
+   "social media",
+   "advertising"
+  ],
+  "bio": "Economist turned tech executive who built an ads business and wrote a bestselling book on leadership.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Research assistant",
+    "org": "World Bank"
+   },
+   {
+    "order": 2,
+    "title": "Chief of Staff",
+    "org": "United States Department of the Treasury"
+   },
+   {
+    "order": 3,
+    "title": "Vice President, Global Online Sales and Operations",
+    "org": "Google"
+   },
+   {
+    "order": 4,
+    "title": "Chief Operating Officer",
+    "org": "Facebook"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Sheryl_Sandberg",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-016",
+  "fullName": "Jack Dorsey",
+  "displayName": "Jack Dorsey",
+  "field": "Engineering & Tech",
+  "tags": [
+   "social media",
+   "payments",
+   "founder"
+  ],
+  "bio": "Sent the first message on a 140-character-limit platform and later built a payments company.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Student",
+    "org": "New York University"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder & CEO",
+    "org": "Twitter"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder & CEO",
+    "org": "Square, Inc."
+   },
+   {
+    "order": 4,
+    "title": "CEO",
+    "org": "Block, Inc."
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Jack_Dorsey",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-017",
+  "fullName": "Marc Andreessen",
+  "displayName": "Marc Andreessen",
+  "field": "Engineering & Tech",
+  "tags": [
+   "browsers",
+   "venture capital",
+   "founder"
+  ],
+  "bio": "Helped create the first widely used web browser as a college student, then became a leading investor.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.S., Computer Science",
+    "org": "University of Illinois Urbana–Champaign"
+   },
+   {
+    "order": 2,
+    "title": "Programmer",
+    "org": "National Center for Supercomputing Applications"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder",
+    "org": "Netscape"
+   },
+   {
+    "order": 4,
+    "title": "Co-founder",
+    "org": "Opsware"
+   },
+   {
+    "order": 5,
+    "title": "Co-founder & General Partner",
+    "org": "Andreessen Horowitz"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Marc_Andreessen",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-018",
+  "fullName": "Peter Thiel",
+  "displayName": "Peter Thiel",
+  "field": "Finance & Consulting",
+  "tags": [
+   "venture capital",
+   "payments",
+   "founder"
+  ],
+  "bio": "Lawyer and hedge-fund manager who co-founded a payments company and later a data-analytics firm.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "J.D.",
+    "org": "Stanford Law School"
+   },
+   {
+    "order": 2,
+    "title": "Founder",
+    "org": "Thiel Capital"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder & CEO",
+    "org": "PayPal"
+   },
+   {
+    "order": 4,
+    "title": "Co-founder",
+    "org": "Palantir Technologies"
+   },
+   {
+    "order": 5,
+    "title": "Co-founder & Partner",
+    "org": "Founders Fund"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Peter_Thiel",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-019",
+  "fullName": "Reid Hoffman",
+  "displayName": "Reid Hoffman",
+  "field": "Finance & Consulting",
+  "tags": [
+   "networking",
+   "venture capital",
+   "founder"
+  ],
+  "bio": "Philosophy student who co-founded the world's largest professional networking site.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Marshall Scholar, Philosophy",
+    "org": "University of Oxford"
+   },
+   {
+    "order": 2,
+    "title": "Worked on eWorld",
+    "org": "Apple Computer"
+   },
+   {
+    "order": 3,
+    "title": "Executive Vice President",
+    "org": "PayPal"
+   },
+   {
+    "order": 4,
+    "title": "Co-founder & CEO",
+    "org": "LinkedIn"
+   },
+   {
+    "order": 5,
+    "title": "Partner",
+    "org": "Greylock Partners"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Reid_Hoffman",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-020",
+  "fullName": "Dario Amodei",
+  "displayName": "Dario Amodei",
+  "field": "Engineering & Tech",
+  "tags": [
+   "AI",
+   "safety",
+   "research"
+  ],
+  "bio": "A physicist who moved into machine learning and left a leading lab to start a safety-focused AI company.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Ph.D., Physics",
+    "org": "Princeton University"
+   },
+   {
+    "order": 2,
+    "title": "Research scientist",
+    "org": "Baidu"
+   },
+   {
+    "order": 3,
+    "title": "Research scientist",
+    "org": "Google Brain"
+   },
+   {
+    "order": 4,
+    "title": "Vice President of Research",
+    "org": "OpenAI"
+   },
+   {
+    "order": 5,
+    "title": "Co-founder & CEO",
+    "org": "Anthropic"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Dario_Amodei",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-021",
+  "fullName": "Demis Hassabis",
+  "displayName": "Demis Hassabis",
+  "field": "Engineering & Tech",
+  "tags": [
+   "AI",
+   "games",
+   "research"
+  ],
+  "bio": "A chess prodigy and game designer who went on to win a Nobel Prize for AI protein-structure work.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Co-designer & lead programmer, Theme Park",
+    "org": "Bullfrog Productions"
+   },
+   {
+    "order": 2,
+    "title": "Founder",
+    "org": "Elixir Studios"
+   },
+   {
+    "order": 3,
+    "title": "Ph.D., Cognitive Neuroscience",
+    "org": "UCL Queen Square Institute of Neurology"
+   },
+   {
+    "order": 4,
+    "title": "Co-founder & CEO",
+    "org": "DeepMind"
+   },
+   {
+    "order": 5,
+    "title": "Nobel Prize in Chemistry",
+    "org": "Royal Swedish Academy of Sciences"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Demis_Hassabis",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-022",
+  "fullName": "Mira Murati",
+  "displayName": "Mira Murati",
+  "field": "Engineering & Tech",
+  "tags": [
+   "AI",
+   "product",
+   "research"
+  ],
+  "bio": "Born in Albania; she worked on cars and VR before leading the team behind a widely used chatbot.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.E., Mechanical Engineering",
+    "org": "Dartmouth College"
+   },
+   {
+    "order": 2,
+    "title": "Product manager, Model X",
+    "org": "Tesla, Inc."
+   },
+   {
+    "order": 3,
+    "title": "Vice President of Product and Engineering",
+    "org": "Leap Motion"
+   },
+   {
+    "order": 4,
+    "title": "Chief Technology Officer",
+    "org": "OpenAI"
+   },
+   {
+    "order": 5,
+    "title": "Founder & CEO",
+    "org": "Thinking Machines Lab"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Mira_Murati",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-023",
+  "fullName": "Brian Chesky",
+  "displayName": "Brian Chesky",
+  "field": "Creative & Film",
+  "tags": [
+   "design",
+   "travel",
+   "founder"
+  ],
+  "bio": "A design-school graduate who rented out air mattresses in his apartment to make rent.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.F.A., Industrial Design",
+    "org": "Rhode Island School of Design"
+   },
+   {
+    "order": 2,
+    "title": "Industrial designer",
+    "org": "3DID"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder",
+    "org": "Airbed & Breakfast"
+   },
+   {
+    "order": 4,
+    "title": "Co-founder & CEO",
+    "org": "Airbnb"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Brian_Chesky",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-024",
+  "fullName": "Evan Spiegel",
+  "displayName": "Evan Spiegel",
+  "field": "Engineering & Tech",
+  "tags": [
+   "social media",
+   "founder",
+   "AR"
+  ],
+  "bio": "Turned a class project at a California university into a disappearing-photo app.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Product Design student",
+    "org": "Stanford University"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder",
+    "org": "Snapchat"
+   },
+   {
+    "order": 3,
+    "title": "CEO",
+    "org": "Snap Inc."
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Evan_Spiegel",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-025",
+  "fullName": "Daniel Ek",
+  "displayName": "Daniel Ek",
+  "field": "Creative & Film",
+  "tags": [
+   "music",
+   "streaming",
+   "founder"
+  ],
+  "bio": "A Swedish programmer who built a legal alternative to music piracy.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Founder",
+    "org": "Advertigo"
+   },
+   {
+    "order": 2,
+    "title": "CTO",
+    "org": "Stardoll"
+   },
+   {
+    "order": 3,
+    "title": "CEO",
+    "org": "μTorrent"
+   },
+   {
+    "order": 4,
+    "title": "Co-founder & CEO",
+    "org": "Spotify"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Daniel_Ek",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-026",
+  "fullName": "Palmer Luckey",
+  "displayName": "Palmer Luckey",
+  "field": "Engineering & Tech",
+  "tags": [
+   "VR",
+   "defense",
+   "hardware"
+  ],
+  "bio": "Built headset prototypes as a teenager; sold his company for billions, then started a defense-tech firm.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Part-time engineer, Mixed Reality Lab",
+    "org": "University of Southern California Institute for Creative Technologies"
+   },
+   {
+    "order": 2,
+    "title": "Founder",
+    "org": "Oculus VR"
+   },
+   {
+    "order": 3,
+    "title": "Founder",
+    "org": "Anduril Industries"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Palmer_Luckey",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-027",
+  "fullName": "Linus Torvalds",
+  "displayName": "Linus Torvalds",
+  "field": "Engineering & Tech",
+  "tags": [
+   "open source",
+   "operating systems",
+   "software"
+  ],
+  "bio": "A Finnish student who wrote an operating system kernel as a hobby project and shared it online.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Computer Science student",
+    "org": "University of Helsinki"
+   },
+   {
+    "order": 2,
+    "title": "Creator",
+    "org": "Linux kernel"
+   },
+   {
+    "order": 3,
+    "title": "Software engineer",
+    "org": "Transmeta"
+   },
+   {
+    "order": 4,
+    "title": "Creator",
+    "org": "Git"
+   },
+   {
+    "order": 5,
+    "title": "Fellow",
+    "org": "Linux Foundation"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Linus_Torvalds",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-028",
+  "fullName": "Travis Kalanick",
+  "displayName": "Travis Kalanick",
+  "field": "Engineering & Tech",
+  "tags": [
+   "ridesharing",
+   "founder",
+   "startups"
+  ],
+  "bio": "Dropped out of UCLA, started a file-sharing search company, and later co-founded a ride-hailing app.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Computer Engineering student (dropped out)",
+    "org": "University of California, Los Angeles"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder",
+    "org": "Scour"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder & CEO",
+    "org": "Red Swoosh"
+   },
+   {
+    "order": 4,
+    "title": "Co-founder & CEO",
+    "org": "Uber"
+   },
+   {
+    "order": 5,
+    "title": "Founder & CEO",
+    "org": "CloudKitchens"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Travis_Kalanick",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-029",
+  "fullName": "Drew Houston",
+  "displayName": "Drew Houston",
+  "field": "Engineering & Tech",
+  "tags": [
+   "cloud storage",
+   "founder",
+   "startups"
+  ],
+  "bio": "Started a file-syncing company after forgetting his USB drive on a bus.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.S., Electrical and Computer Engineering",
+    "org": "Massachusetts Institute of Technology"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder & CEO",
+    "org": "Dropbox"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Drew_Houston",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-030",
+  "fullName": "Whitney Wolfe Herd",
+  "displayName": "Whitney Wolfe Herd",
+  "field": "Sales & Marketing",
+  "tags": [
+   "dating",
+   "founder",
+   "social"
+  ],
+  "bio": "Co-founded one swipe-based dating app, then started a rival where women make the first move.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "International Studies student",
+    "org": "Southern Methodist University"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder & VP of Marketing",
+    "org": "Tinder"
+   },
+   {
+    "order": 3,
+    "title": "Founder & CEO",
+    "org": "Bumble"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Whitney_Wolfe_Herd",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-031",
+  "fullName": "Vitalik Buterin",
+  "displayName": "Vitalik Buterin",
+  "field": "Engineering & Tech",
+  "tags": [
+   "crypto",
+   "blockchain",
+   "writing"
+  ],
+  "bio": "A teenage programmer who proposed a new blockchain platform in a white paper.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Co-founder",
+    "org": "Bitcoin Magazine"
+   },
+   {
+    "order": 2,
+    "title": "Student (left to work full-time on crypto)",
+    "org": "University of Waterloo"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder",
+    "org": "Ethereum"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Vitalik_Buterin",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-032",
+  "fullName": "Tony Fadell",
+  "displayName": "Tony Fadell",
+  "field": "Engineering & Tech",
+  "tags": [
+   "hardware",
+   "music players",
+   "smart home"
+  ],
+  "bio": "Led the team that built a famous music player, then founded a smart-thermostat company.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.S., Computer Engineering",
+    "org": "University of Michigan"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder & CEO",
+    "org": "Fuse Systems"
+   },
+   {
+    "order": 3,
+    "title": "Senior Vice President, iPod Division",
+    "org": "Apple Inc."
+   },
+   {
+    "order": 4,
+    "title": "Co-founder & CEO",
+    "org": "Nest Labs"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Tony_Fadell",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-033",
+  "fullName": "Jimmy Wales",
+  "displayName": "Jimmy Wales",
+  "field": "Engineering & Tech",
+  "tags": [
+   "encyclopedia",
+   "founder",
+   "nonprofit"
+  ],
+  "bio": "A former options trader who co-founded a free, volunteer-written encyclopedia.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "Chief research officer",
+    "org": "Chicago Options Associates"
+   },
+   {
+    "order": 2,
+    "title": "Co-founder",
+    "org": "Bomis"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder",
+    "org": "Nupedia"
+   },
+   {
+    "order": 4,
+    "title": "Founder",
+    "org": "Wikimedia Foundation"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Jimmy_Wales",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ },
+ {
+  "id": "pf-034",
+  "fullName": "Ben Silbermann",
+  "displayName": "Ben Silbermann",
+  "field": "Creative & Film",
+  "tags": [
+   "social media",
+   "design",
+   "founder"
+  ],
+  "bio": "Wanted to be a doctor, ended up co-founding a visual-discovery website.",
+  "clues": [
+   {
+    "order": 1,
+    "title": "B.A., Political Science",
+    "org": "Yale University"
+   },
+   {
+    "order": 2,
+    "title": "Online advertising group employee",
+    "org": "Google"
+   },
+   {
+    "order": 3,
+    "title": "Co-founder & CEO",
+    "org": "Pinterest"
+   }
+  ],
+  "sourceUrl": "https://en.wikipedia.org/wiki/Ben_Silbermann",
+  "sourceLabel": "Wikipedia",
+  "verifiedAt": "2026-12-02"
+ }
+]

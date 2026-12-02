@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import worker from "../src/worker.js";
 import { makeD1 } from "./d1-shim.js";
 import { seedSql } from "../scripts/seed-sql.mjs";
+import { figuresSql } from "../scripts/figures-sql.mjs";
 
 const fixtures = JSON.parse(readFileSync(new URL("./fixtures/dev-profiles.json", import.meta.url)));
 const ORIGIN = "https://lg.test";
@@ -40,7 +41,8 @@ test("dev fixtures are never visible outside dev", async () => {
 function answerFor(DB, gameId) {
   const g = JSON.parse(DB.raw.prepare("SELECT state FROM games WHERE id = ?").get(gameId).state);
   const r = g.rounds[g.current];
-  const p = DB.raw.prepare("SELECT id, full_name, display_name FROM profiles WHERE id = ?").get(r.profileId);
+  const p = r.profileId.startsWith("pf-") ? DB.raw.prepare("SELECT id, full_name FROM public_figures WHERE id = ?").get(r.profileId)
+    : DB.raw.prepare("SELECT id, full_name, display_name FROM profiles WHERE id = ?").get(r.profileId);
   return { id: p.id, name: p.full_name || p.display_name, optionId: r.options.find(o => o.correct).id };
 }
 
@@ -98,6 +100,7 @@ test("name-guess game: clues unlock, wrong costs points, autocomplete, stats", a
 test("daily deck is identical for everyone; challenge links replay the same people without names", async () => {
   const DB = makeD1();
   for (const s of seedSql(fixtures, "fixture")) DB.raw.exec(s);
+  for (const s of figuresSql()) DB.raw.exec(s);
   const env = { DB, ENVIRONMENT: "dev" };
   const api = client(env);
   const ids = async () => {
@@ -108,6 +111,7 @@ test("daily deck is identical for everyone; challenge links replay the same peop
   const a = await ids(), b = await ids();
   assert.deepEqual(a, b);
   assert.equal(a.length, 5);
+  assert.ok(a.every(id => id.startsWith("pf-")), "the Global Daily is public tech figures only, never connections");
   assert.equal(DB.raw.prepare("SELECT count(*) n FROM daily_decks").get().n, 1);
 
   // Play a full daily, then challenge a friend.
@@ -129,6 +133,48 @@ test("daily deck is identical for everyone; challenge links replay the same peop
   assert.equal(cv.mode, "challenge");
   assert.deepEqual(JSON.parse(DB.raw.prepare("SELECT state FROM games WHERE id = ?").get(cv.gameId).state).rounds.map(r => r.profileId), a);
   assert.equal((await api("/api/games", { method: "POST", body: { challenge: "nope1234" } })).status, 404);
+});
+
+test("public figures reveal their source; every figure carries a Wikipedia source URL", async () => {
+  const DB = makeD1();
+  for (const s of seedSql(fixtures, "fixture")) DB.raw.exec(s);
+  for (const s of figuresSql()) DB.raw.exec(s);
+  const api = client({ DB, ENVIRONMENT: "dev" });
+  assert.ok(DB.raw.prepare("SELECT count(*) n FROM public_figures WHERE source_url LIKE 'https://en.wikipedia.org/wiki/%'").get().n >= 30);
+  let v = (await api("/api/games", { method: "POST", body: { mode: "daily" } })).data;
+  const ans = answerFor(DB, v.gameId);
+  assert.ok(!JSON.stringify({ ...v.round, options: [] }).includes(ans.name), "name hidden mid-round");
+  v = (await api(`/api/games/${v.gameId}/guess`, { method: "POST", body: { mode: "typed", text: ans.name } })).data;
+  assert.equal(v.reveal.profile.source, "public");
+  assert.ok(v.reveal.profile.sourceUrl.startsWith("https://en.wikipedia.org/wiki/") && v.reveal.profile.linkedinUrl === null);
+  assert.equal(v.reveal.niche.multiplier, 1);
+  // public figures also show up in autocomplete
+  assert.ok((await api("/api/names?q=larry")).data.names.includes("Larry Page"));
+});
+
+test("Local Daily: same-school people first, public figures from that school next, then other figures", async () => {
+  const DB = makeD1();
+  const person = (id, name, school) => ({ id, displayName: name.split(" ")[0] + " " + name.split(" ")[1][0] + ".", fullName: name, field: "Engineering & Tech", tags: ["x"], bio: "b", consentAt: "2026-12-01",
+    clues: [{ order: 1, title: "B.S.", org: school, orgType: "other", years: 4 }, { order: 2, title: "Intern", org: "Acme", orgType: "other", years: 1 }, { order: 3, title: "Engineer", org: "Beta", orgType: "other", years: 2 }] });
+  const rows = [person("t1", "Ann Mich", "University of Michigan"), person("t2", "Bo Mich", "University of Michigan - Ann Arbor"), person("t3", "Cy Mich", "UMich"),
+    person("t4", "Di State", "Michigan State University"), person("t5", "Ed Other", "Yale University")];
+  for (const s of seedSql(rows, "seed")) DB.raw.exec(s);
+  for (const s of figuresSql()) DB.raw.exec(s);
+  const api = client({ DB });
+  const d = (await api("/api/daily")).data;
+  assert.ok(d.local.schools.some(x => x.key === "university of michigan" && x.count === 3), JSON.stringify(d.local));
+  const play = async school => (await api("/api/games", { method: "POST", body: { mode: "local", school } })).data;
+  const ids = async school => { const v = await play(school); return { v, ids: JSON.parse(DB.raw.prepare("SELECT state FROM games WHERE id = ?").get(v.gameId).state).rounds.map(r => r.profileId) }; };
+  const um = await ids("university of michigan");
+  assert.equal(um.v.daily.kind, "local"); assert.equal(um.ids.length, 5);
+  assert.ok(["t1", "t2", "t3"].every(id => um.ids.includes(id)), "all Michigan people are in");
+  const figs = um.ids.filter(id => id.startsWith("pf-")).map(id => DB.raw.prepare("SELECT full_name FROM public_figures WHERE id = ?").get(id).full_name);
+  assert.ok(figs.every(n => ["Larry Page", "Tony Fadell"].includes(n)), "figures from the same school fill the rest: " + figs);
+  const ms = await ids("michigan state university");
+  assert.ok(ms.ids.includes("t4") && ms.ids.length === 5 && ms.v.daily.filler === 4, "sparse school is topped up with figures");
+  assert.equal((await api("/api/games", { method: "POST", body: { mode: "local" } })).status, 400); // guest must pick a school
+  // same school, same day: same deck
+  assert.deepEqual((await ids("university of michigan")).ids, um.ids);
 });
 
 test("stumped stats accrue for real (non-fixture) profiles and show after enough plays", async () => {
