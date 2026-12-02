@@ -91,6 +91,7 @@ async function home() {
     <p>Read a stranger's career path one clue at a time and name them. Fewer clues, more points. It's someone in your extended network.</p>
     <div class="row">${n ? `<a class="btn yellow" id="daily" href="#/play?mode=daily">Today's Daily #${config.dailyNumber} · Top tech people${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a><button class="btn" id="play">Play 5 rounds</button>` : ""}<a class="btn ${n ? "ghost" : "yellow"}" href="#/join">Add your profile</a></div>
     ${localBtn ? `<div class="row localrow">${localBtn}</div>` : ""}
+    ${(daily?.clubs || []).length ? `<div class="clubrow"><span>UMich clubs</span>${daily.clubs.map(c => `<a class="chip clubchip" href="#/club/${esc(c.key)}">${esc(c.name)}${c.members ? ` · ${c.members}` : ""}</a>`).join("")}</div>` : ""}
     ${n ? `<p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's to keep it"}` : "Today's daily: 5 famous tech people, the same for everyone. Build a streak."}</p>` : ""}
     ${n && !account && config.linkedinLogin ? `<p class="soft"><a href="${esc(loginUrl())}">Sign in with LinkedIn</a> to save your streak, get an invite link and play people from your circle. Playing as a guest works fine too.</p>` : ""}
     ${n && account && account.profileStatus === "hidden" ? `<p class="soft"><a href="#/me">Add your career steps</a> to join the game and let friends find you.</p>` : ""}
@@ -119,16 +120,16 @@ async function play(params = new URLSearchParams()) {
   const code = params.get("c") || "";
   // A challenge link to a daily carries the sender's score and the daily number (never a name): it only counts while that daily is the one being played.
   beatTarget = mode !== "solo" && Number(params.get("beat")) > 0 ? { score: Math.round(Number(params.get("beat"))), d: params.get("d") || "" } : null;
-  const school = params.get("school") || "", fieldPick = params.get("field") || "";
+  const school = params.get("school") || "", fieldPick = params.get("field") || "", club = mode === "local" ? (params.get("club") || "").toLowerCase().replace(/[^a-z0-9-]/g, "") : "";
   if (mode === "local" && school) { try { localStorage.setItem("lg_school", school); localStorage.setItem("lg_field", fieldPick || "tech"); } catch { /* ignore */ } }
-  playKey = mode === "daily" ? "daily" : mode === "local" ? `local:${school}:${fieldPick}` : code ? `c:${code}` : "solo";
+  playKey = mode === "daily" ? "daily" : mode === "local" ? (club ? `club:${club}` : `local:${school}:${fieldPick}`) : code ? `c:${code}` : "solo";
   try {
     let saved = null;
     try { saved = JSON.parse(store.game || "null"); } catch { /* ignore */ }
     view = saved && saved.key === playKey ? await api(`/api/games/${saved.id}`).catch(() => null) : null;
     if (!view || view.finished && !view.summary) view = null;
     if (!view) {
-      const body = mode === "daily" ? { mode: "daily" } : mode === "local" ? { mode: "local", school, field: fieldPick } : code ? { challenge: code } : {};
+      const body = mode === "daily" ? { mode: "daily" } : mode === "local" ? (club ? { mode: "local", club } : { mode: "local", school, field: fieldPick }) : code ? { challenge: code } : {};
       view = await api("/api/games", { method: "POST", body });
       if (view.empty) { await booted; store.game = null; config.playableCount = 0; return home(); }
     }
@@ -371,6 +372,7 @@ function renderSummary(s) {
 function dailyLink(s) {
   const d = s.daily;
   if (!d) return null;
+  if (d.club) { const q = new URLSearchParams({ beat: String(s.score), d: String(d.number) }); if (account?.inviteCode) q.set("invite", account.inviteCode); return `${location.origin}/c/${d.club}?${q}`; }
   const q = new URLSearchParams(d.kind === "local" && d.school ? { mode: "local", school: d.school, field: d.field || "tech" } : { mode: "daily" });
   q.set("beat", String(s.score)); q.set("d", String(d.number));
   return `${location.origin}/${account?.inviteCode ? `?invite=${encodeURIComponent(account.inviteCode)}` : ""}#/play?${q}`;
@@ -394,7 +396,7 @@ function dailyExtras(s) {
 }
 function tickCountdown() { const el = document.getElementById("cd"); if (!el) return; el.textContent = untilNextDaily(); setTimeout(tickCountdown, 1000); }
 function shareText(s, link) {
-  const head = s.daily ? (s.daily.kind === "local" ? `LinkedInGuessr Local Daily${s.daily.label ? ` · ${s.daily.label}` : ""}` : `LinkedInGuessr Daily #${s.daily.number}`) : "LinkedInGuessr";
+  const head = s.daily ? (s.daily.club ? `LinkedInGuessr · Today's ${s.daily.label} daily` : s.daily.kind === "local" ? `LinkedInGuessr Local Daily${s.daily.label ? ` · ${s.daily.label}` : ""}` : `LinkedInGuessr Daily #${s.daily.number}`) : "LinkedInGuessr";
   return `${head} · ${fmt(s.score)} pts\n${s.rounds.map(rowGlyphs).join("\n")}\n${link ? "Same five people for everyone today. Can you beat me? " : ""}${link || (account?.inviteCode ? inviteLink(account.inviteCode) : location.origin)}`;
 }
 
@@ -478,6 +480,15 @@ function stepRow(c = {}, i = 0) {
     <button type="button" class="iconbtn rm" aria-label="Remove step ${i + 1}">×</button></div>`;
 }
 
+// "Add your club": tick the UMich clubs you're in so you join their daily deck. Pre-ticked from saved picks and from orgs on the steps.
+const CLUB_UI = [["shift", "Shift Creator Space", /^shift\b|creator space|shift creator|creator shift/i], ["v1", "V1 Michigan", /^v1\b/i], ["tek", "TEK", /^tek\b|tau epsilon kappa/i]];
+function clubPicker(p = {}) {
+  const have = new Set(p.clubs || []);
+  for (const c of p.clues || []) for (const [k, , re] of CLUB_UI) if (c.org && re.test(String(c.org).trim())) have.add(k);
+  return `<div class="field"><span class="lbl">Your UMich clubs (optional)</span><div class="clubpick" id="clubs">${CLUB_UI.map(([k, n]) => `<label><input type="checkbox" value="${k}" ${have.has(k) ? "checked" : ""}> ${esc(n)}</label>`).join("")}</div><div class="help">Tick a club to join its daily deck. Friends in that club can then guess you.</div></div>`;
+}
+const readClubs = root => [...root.querySelectorAll("#clubs input:checked")].map(i => i.value);
+
 function profileForm(p = {}, { editing = false, viaAccount = false } = {}) {
   const clues = p.clues?.length ? p.clues : [{}, {}, {}];
   const tags = new Set(p.tags || []);
@@ -490,6 +501,7 @@ function profileForm(p = {}, { editing = false, viaAccount = false } = {}) {
     <div class="field"><label for="sen">Career stage</label><select id="sen"><option value="">Choose…</option>${[["student", "Student"], ["early", "Early career"], ["mid", "Mid career"], ["late", "Late career"]].map(([v, l]) => `<option value="${v}" ${v === p.seniority ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     <div class="field"><label for="bio">Short bio, shown after the round</label><textarea id="bio" maxlength="280" placeholder="One or two lines. No links.">${esc(p.bio || "")}</textarea></div>
     <div class="field"><span class="lbl">Tags</span><div class="tagset" id="tags">${config.suggestedTags.map(t => `<button type="button" class="tag" aria-pressed="${tags.has(t)}">${t}</button>`).join("")}</div></div>
+    ${clubPicker(p)}
     <div class="field"><label><input type="checkbox" id="pivot" ${p.pivot ? "checked" : ""}> My path has a surprising pivot</label></div>
     <div class="field"><label for="li">LinkedIn URL (optional)</label><input id="li" type="url" maxlength="200" placeholder="https://www.linkedin.com/in/your-name" value="${esc(p.linkedinUrl || "")}"><div class="help">Shown as a button at the end of your round.</div></div>
     ${editing ? "" : `<label class="consent"><input type="checkbox" id="consent"><span>I agree that this profile joins the <b>public</b> LinkedInGuessr game, and that my name (from my LinkedIn sign-in${viaAccount ? "" : " or what I typed"}) and LinkedIn link (if given) show at the end of a round. I can edit or delete it any time${viaAccount ? " from my account" : " with my private edit link"}.</span></label>
@@ -518,6 +530,7 @@ function readProfileForm(root) {
     field: root.querySelector("#fieldsel").value, seniority: root.querySelector("#sen").value || null,
     bio: root.querySelector("#bio").value.trim(), tags: [...root.querySelectorAll('.tag[aria-pressed="true"]')].map(b => b.textContent),
     pivot: root.querySelector("#pivot").checked, linkedinUrl: root.querySelector("#li").value.trim() || null,
+    clubs: readClubs(root),
     consent: root.querySelector("#consent")?.checked ?? true
   };
 }
@@ -681,6 +694,7 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
       <div id="steps"></div>
       <button type="button" class="chip" style="background:#f2f2f7;color:#1d1d1f" id="addstep">＋ Add step</button>
       <div class="field" style="margin-top:12px"><label for="li">Your LinkedIn link (optional)</label><input id="li" type="url" maxlength="200" placeholder="https://www.linkedin.com/in/your-name"></div>
+      <div id="clubbox"></div>
       <label class="consent"><input type="checkbox" id="consent"><span>Add me so friends can guess me. This profile joins the <b>public</b> LinkedInGuessr game; my name (from my LinkedIn sign-in) and LinkedIn link (if I add one) show after someone guesses. I can remove myself any time.</span></label>
       <div class="row" style="justify-content:flex-start"><button class="btn yellow" id="submit">Add me to the game</button></div>
     </div>
@@ -695,7 +709,7 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
   const show = (list, how) => {
     method = how;
     const base = list.slice(-6); while (base.length < 3) base.push({});
-    steps.innerHTML = base.map((c, i) => stepRow(c, i)).join(""); rows.hidden = false; root.querySelector("#import").hidden = true;
+    steps.innerHTML = base.map((c, i) => stepRow(c, i)).join(""); root.querySelector("#clubbox").innerHTML = clubPicker({ clues: base }); rows.hidden = false; root.querySelector("#import").hidden = true;
     rows.scrollIntoView({ behavior: "smooth", block: "start" });
     if (list.length) ev("imported", how);
     return list.length;
@@ -728,7 +742,7 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
   root.querySelector("#submit").onclick = async () => {
     const btn = root.querySelector("#submit"); btn.disabled = true;
     const body = { clues: [...steps.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, when: s.dataset.when || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
-      linkedinUrl: root.querySelector("#li").value.trim() || null, consent: root.querySelector("#consent").checked };
+      linkedinUrl: root.querySelector("#li").value.trim() || null, clubs: readClubs(root), consent: root.querySelector("#consent").checked };
     try { await api("/api/auth/join", { method: "POST", body }); account = (await api("/api/auth/me")).account; location.hash = "#/me?joined=1"; accountPage(); }
     catch (err) { showErrors(root, err); btn.disabled = false; }
   };
@@ -756,6 +770,14 @@ const boot = () => booting ||= (async () => {
   account = config.linkedinLogin ? await me : null;
 })();
 async function route() {
+  // Clean club links: /c/shift lands on that club's page; a challenge link (…?beat=) goes straight into the game.
+  const cm = location.pathname.match(/^\/c\/([a-z0-9-]+)\/?$/i);
+  if (cm) {
+    const sp = new URLSearchParams(location.search), key = cm[1].toLowerCase();
+    history.replaceState(null, "", "/" + (sp.get("invite") ? `?invite=${encodeURIComponent(sp.get("invite"))}` : ""));
+    location.hash = Number(sp.get("beat")) > 0 ? `#/play?mode=local&club=${key}&beat=${encodeURIComponent(sp.get("beat"))}&d=${encodeURIComponent(sp.get("d") || "")}` : `#/club/${key}`;
+    return;
+  }
   const [path, query = ""] = location.hash.replace(/^#/, "").split("?");
   const params = new URLSearchParams(query || location.search);
   const login = params.get("login");
@@ -764,6 +786,7 @@ async function route() {
   if (path.split("/").filter(Boolean)[0] !== "play") await boot();
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "play") return play(params);
+  if (parts[0] === "club") return clubPage(parts[1] || "");
   if (parts[0] === "join") return join(params);
   if (parts[0] === "me") return me(parts[1]);
   if (parts[0] === "privacy") return privacy();
@@ -771,3 +794,22 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 route();
+
+// A club's own page: today's daily for that club, its board, and a way in. Link: /c/<key>.
+async function clubPage(key) {
+  await boot();
+  let d = null;
+  try { d = await api(`/api/clubs/${encodeURIComponent(key)}`); } catch { /* unknown club */ }
+  if (!d) { location.hash = "#/"; return; }
+  const c = d.club;
+  const rows = d.board.map(r => `<li><span class="rk">${r.rank}</span><span class="nm">${esc(r.name)}</span><b>${fmt(r.score)}</b></li>`).join("");
+  shell(`<main class="page"><section class="hero">
+    <p class="clubkick">${esc(c.pitch)}</p>
+    <h1>Today's <span>${esc(c.short)}</span> daily</h1>
+    <p>Five people from ${esc(c.name)}. Read their career one clue at a time and guess who. Same five for everyone today, new set tomorrow.</p>
+    <div class="row"><a class="btn yellow" id="clubgo" href="#/play?mode=local&club=${esc(c.key)}">Play today's ${esc(c.short)} daily</a><a class="btn ghost" href="#/join">I'm in ${esc(c.short)}: add me</a></div>
+    <p class="soft">${d.members ? `${d.members} ${esc(c.short)} member${d.members === 1 ? " is" : "s are"} in the deck. ` : ""}Add your profile and tick ${esc(c.name)} to join the deck.</p>
+    ${rows ? `<section class="board" aria-label="Today's leaderboard"><h2>Today · ${esc(c.name)}</h2><ol>${rows}</ol></section>` : `<p class="soft">Be the first on today's ${esc(c.short)} board.</p>`}
+    </section><p class="foot"><a href="#/">All dailies</a> · <a href="#/privacy">Privacy</a> · Not affiliated with LinkedIn.</p></main>`);
+  document.getElementById("clubgo").addEventListener("click", () => { store.game = null; });
+}

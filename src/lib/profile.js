@@ -1,5 +1,6 @@
 import { ORG_TYPES, FIELDS, SENIORITY, fieldFromTags } from "./taxonomy.js";
 import { findCompanyNames } from "./companies.js";
+import { cleanClubs } from "./clubs.js";
 
 export const LIMITS = { name: 40, title: 150, org: 120, desc: 1000, bio: 280, tag: 24, tags: 8, minClues: 3, maxClues: 6, maxYears: 50, url: 200 };
 const ORG_SET = new Set(ORG_TYPES.map(o => o.toLowerCase()));
@@ -70,7 +71,7 @@ export function validateProfileInput(input, { verbatim = false, strictOrg = true
   if (requireConsent && input.consent !== true) errors.push("You need to agree that your profile joins the public game");
 
   if (errors.length) return { errors };
-  return { value: { displayName, clues, bio, tags: tags.slice(0, LIMITS.tags), linkedinUrl, field, seniority, pivot: !!input.pivot } };
+  return { value: { displayName, clues, bio, tags: tags.slice(0, LIMITS.tags), linkedinUrl, field, seniority, pivot: !!input.pivot, clubs: cleanClubs(input.clubs) } };
 }
 
 // Seed records come from PJ's consented connections file.

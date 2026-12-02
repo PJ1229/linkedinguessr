@@ -5,6 +5,7 @@ import { ORG_TYPES, FIELDS, SUGGESTED_TAGS } from "./lib/taxonomy.js";
 import { buildClueStats, makeRound, publicRound, applyGuess, buildSteps, shuffle, seeded, ROUNDS_PER_GAME } from "./lib/game.js";
 import { suggest, didYouMean, firstNameCounts, lastNameCounts } from "./lib/names.js";
 import { schoolsOf, schoolKey } from "./lib/schools.js";
+import { CLUBS, getClub, clubsOf } from "./lib/clubs.js";
 const UMICH = "university of michigan";
 import { popularity, isTech, composeDaily, dailyMultiplier, dailyLabel, fieldBucket, bucketLabel, BUCKETS } from "./lib/signal.js";
 import { buildAdjacency, degreesFrom } from "./lib/graph.js";
@@ -44,7 +45,7 @@ export function rowToProfile(r) {
     id: r.id, source: r.source, displayName: r.display_name, fullName: r.full_name, linkedinUrl: r.linkedin_url,
     clues: JSON.parse(r.clues), bio: r.bio, tags: JSON.parse(r.tags || "[]"), field: r.field, currentRole: r.current_role,
     seniority: r.seniority, pivot: !!r.pivot, status: r.status, invitedBy: r.invited_by, isOwner: !!r.is_owner,
-    inviteCode: r.invite_code, createdAt: r.created_at
+    inviteCode: r.invite_code, createdAt: r.created_at, clubs: JSON.parse(r.clubs || "[]")
   };
 }
 
@@ -199,7 +200,7 @@ async function summary(env, g) {
     const day = s.daily.day, scope = s.daily.scope || day;
     await env.DB.prepare("INSERT OR IGNORE INTO daily_results (day, game_id, score) VALUES (?, ?, ?)").bind(scope, g.id, s.score).run();
     const t = await env.DB.prepare("SELECT count(*) n, sum(CASE WHEN score < ? THEN 1 ELSE 0 END) below FROM daily_results WHERE day = ?").bind(s.score, scope).first();
-    out.daily = { day, number: s.daily.number, kind: s.daily.kind || "global", label: s.daily.label || null, school: s.daily.school || null, field: s.daily.field || null, players: t.n, beatPct: t.n > 1 ? Math.round(((t.below || 0) / (t.n - 1)) * 100) : null };
+    out.daily = { day, number: s.daily.number, kind: s.daily.kind || "global", label: s.daily.label || null, school: s.daily.school || null, field: s.daily.field || null, club: s.daily.club || null, players: t.n, beatPct: t.n > 1 ? Math.round(((t.below || 0) / (t.n - 1)) * 100) : null };
     // Leaderboard for this bucket today: top 5 plus you. Signed-in players appear as their public "First L." name, everyone else is "Guest"; never anything about who was guessed.
     const top = (await env.DB.prepare(`SELECT d.game_id, d.score, p.display_name AS name FROM daily_results d JOIN games g ON g.id = d.game_id LEFT JOIN profiles p ON p.id = g.player_id
       WHERE d.day = ? ORDER BY d.score DESC, d.rowid ASC LIMIT 5`).bind(scope).all()).results || [];
@@ -276,6 +277,22 @@ async function startGame(request, env) {
     picks = deck.ids.map(id => byId.get(id)).filter(Boolean);
     state.mode = "daily"; state.daily = { day: deck.day, number: dailyNumber(deck.day), kind: "global", label: "Top tech people", scope: deck.day, mult: deck.mult };
     decoyPool = figures;
+  } else if (body.mode === "local" && body.club) {
+    // Club daily: members of one UMich club (picked at sign-up, listed on the club's page, or naming it in their orgs); thin clubs are topped up with UMich people.
+    const club = getClub(body.club);
+    if (!club) return err(404, "That club isn't on LinkedInGuessr yet.");
+    const members = all.filter(p => clubsOf(p).includes(club.key));
+    const day0 = detroitDay();
+    const fill = members.length >= ROUNDS_PER_GAME * 2 ? [] : shuffle(all.filter(p => !members.includes(p) && schoolsOf(p).some(x => x.key === UMICH)).sort((a, b) => (a.id < b.id ? -1 : 1)), seeded(`linkedinguessr:clubfill:${club.key}:${day0}`)).slice(0, ROUNDS_PER_GAME * 2 - members.length);
+    const pool = [...members, ...fill];
+    if (pool.length < 1) return err(404, `Nobody from ${club.name} is in the game yet.`);
+    const cands = pool.map(p => ({ id: p.id, pop: popularity(p), tech: 1 }));
+    const deck = await dailyDeck(env, `club:${club.key}`, cands, `club:${club.key}`);
+    const byId = new Map(pool.map(p => [p.id, p]));
+    picks = deck.ids.map(id => byId.get(id)).filter(Boolean);
+    state.mode = "daily";
+    state.daily = { day: deck.day, number: dailyNumber(deck.day), kind: "local", label: club.name, club: club.key, school: UMICH, field: "club", filler: picks.filter(p => !members.includes(p)).length, scope: `${deck.day}:club:${club.key}`, mult: deck.mult };
+    decoyPool = pool.length >= 8 ? pool : [...pool, ...all.filter(p => !pool.includes(p))];
   } else if (body.mode === "local") {
     let school = String(body.school || "").toLowerCase().slice(0, 80);
     const mine = player ? schoolsOf(player) : [];
@@ -331,8 +348,9 @@ async function startGame(request, env) {
   const degrees = player && !isDaily ? await degreesForPlayer(env, player.id) : new Map();
   const stats = buildClueStats([...all, ...(await activeFigures(env))]); // how rare each org/title is: rare clues go first
   const bucketSchool = isDaily && state.daily.kind === "local" ? state.daily.school : null;
+  const bucketOrgs = isDaily && state.daily.club ? getClub(state.daily.club)?.demote : null;
   state.rounds = picks.map(p => {
-    if (isDaily) { const m = state.daily.mult?.[p.id] ?? dailyMultiplier(popularity(p)); return makeRound(p, { pool: decoyPool, multiplier: m, niche: dailyLabel(m), daily: true, stats, bucketSchool }); }
+    if (isDaily) { const m = state.daily.mult?.[p.id] ?? dailyMultiplier(popularity(p)); return makeRound(p, { pool: decoyPool, multiplier: m, niche: dailyLabel(m), daily: true, stats, bucketSchool, bucketOrgs }); }
     return makeRound(p, { pool: decoyPool, degree: player ? degrees.get(p.id) ?? null : null, loggedIn: !!player, stats });
   });
   const id = randomToken(16);
@@ -439,8 +457,22 @@ async function getDaily(request, env) {
   const player = await currentPlayer(request, env);
   const mine = player ? schoolsOf(player) : [];
   const schools = await schoolsIndex(env);
-  return json({ day, number: dailyNumber(day), players: t.n, title: "Top tech people", figures: (await activeFigures(env)).length,
+  const people = await activeProfiles(env);
+  const clubs = CLUBS.map(c => ({ key: c.key, name: c.name, short: c.short, pitch: c.pitch, members: people.filter(p => clubsOf(p).includes(c.key)).length }));
+  return json({ day, clubs, number: dailyNumber(day), players: t.n, title: "Top tech people", figures: (await activeFigures(env)).length,
     local: { mine, schools, loggedIn: !!player, mineField: player?.clues?.length ? fieldBucket(player) : null, fields: BUCKETS, defaults: { school: UMICH, field: "tech" } } });
+}
+
+// Landing data for /c/<club>: member count and today's top scores (first name + initial or "Guest"; never who was guessed).
+async function clubInfo(env, key) {
+  const club = getClub(key);
+  if (!club) return err(404, "That club isn't on LinkedInGuessr yet.");
+  const day = detroitDay(), scope = `${day}:club:${club.key}`;
+  const members = (await activeProfiles(env)).filter(p => clubsOf(p).includes(club.key)).length;
+  const top = (await env.DB.prepare(`SELECT d.score, p.display_name AS name FROM daily_results d JOIN games g ON g.id = d.game_id LEFT JOIN profiles p ON p.id = g.player_id
+    WHERE d.day = ? ORDER BY d.score DESC, d.rowid ASC LIMIT 5`).bind(scope).all()).results || [];
+  const n = (await env.DB.prepare("SELECT count(*) n FROM daily_results WHERE day = ?").bind(scope).first())?.n || 0;
+  return json({ club: { key: club.key, name: club.name, short: club.short, pitch: club.pitch }, members, players: n, board: top.map((r, i) => ({ rank: i + 1, name: r.name || "Guest", score: r.score })), number: dailyNumber(day) });
 }
 
 async function signup(request, env) {
@@ -461,9 +493,9 @@ async function signup(request, env) {
   const editToken = randomToken(24);
   const inviteCode = randomToken(6);
   await env.DB.prepare(`INSERT INTO profiles (id, source, display_name, linkedin_url, clues, bio, tags, field, current_role, seniority, pivot,
-      edit_token_hash, invite_code, invited_by, consent_at) VALUES (?, 'signup', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`)
+      edit_token_hash, invite_code, invited_by, clubs, consent_at) VALUES (?, 'signup', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`)
     .bind(id, v.displayName, v.linkedinUrl, JSON.stringify(v.clues), v.bio, JSON.stringify(v.tags), v.field,
-      v.clues[v.clues.length - 1].title, v.seniority, v.pivot ? 1 : 0, await sha256(editToken), inviteCode, invitedBy).run();
+      v.clues[v.clues.length - 1].title, v.seniority, v.pivot ? 1 : 0, await sha256(editToken), inviteCode, invitedBy, JSON.stringify(v.clubs)).run();
   return json({ id, editToken, inviteCode, invitedBy }, 201);
 }
 
@@ -484,8 +516,8 @@ async function me(request, env) {
     const res = validateProfileInput({ ...body, consent: true });
     if (res.errors) return err(400, "Check your profile", { errors: res.errors });
     const v = res.value;
-    await env.DB.prepare(`UPDATE profiles SET display_name = ?, linkedin_url = ?, clues = ?, bio = ?, tags = ?, field = ?, current_role = ?, seniority = ?, pivot = ?, updated_at = datetime('now') WHERE id = ?`)
-      .bind(v.displayName, v.linkedinUrl, JSON.stringify(v.clues), v.bio, JSON.stringify(v.tags), v.field, v.clues[v.clues.length - 1].title, v.seniority, v.pivot ? 1 : 0, player.id).run();
+    await env.DB.prepare(`UPDATE profiles SET display_name = ?, linkedin_url = ?, clues = ?, bio = ?, tags = ?, field = ?, current_role = ?, seniority = ?, pivot = ?, clubs = ?, updated_at = datetime('now') WHERE id = ?`)
+      .bind(v.displayName, v.linkedinUrl, JSON.stringify(v.clues), v.bio, JSON.stringify(v.tags), v.field, v.clues[v.clues.length - 1].title, v.seniority, v.pivot ? 1 : 0, JSON.stringify(v.clubs), player.id).run();
     return json({ ok: true });
   }
   if (request.method === "DELETE") {
@@ -524,6 +556,8 @@ export async function handleApi(request, env, url) {
   if (path === "/api/names" && m === "GET") return names(request, env, url);
   if (path === "/api/stumpers" && m === "GET") return stumpers(env);
   if (path === "/api/daily" && m === "GET") return getDaily(request, env);
+  const ci = path.match(/^\/api\/clubs\/([a-z0-9-]{1,20})$/);
+  if (ci && m === "GET") return clubInfo(env, ci[1]);
   if (path === "/api/challenges" && m === "POST") return createChallenge(request, env);
   const cm = path.match(/^\/api\/challenges\/([A-Za-z0-9_-]{4,20})$/);
   if (cm && m === "GET") return getChallenge(env, cm[1]);
@@ -558,6 +592,21 @@ export default {
       }
       try { return withSecurity(await handleApi(request, env, url)); }
       catch (e) { if (!e.status) console.error("api error", url.pathname, e?.stack || e); return withSecurity(err(e.status || 500, e.status ? e.message : "Something went wrong")); }
+    }
+    const cp = url.pathname.match(/^\/c\/([a-z0-9-]{1,20})\/?$/i);
+    if (cp && ["GET", "HEAD"].includes(request.method)) { // clean club link: /c/shift, with link-preview text naming the club (never a person)
+      const club = getClub(cp[1]);
+      const page = await env.ASSETS.fetch(new Request(new URL("/", url), { headers: request.headers }));
+      if (club && page.ok) {
+        const t = `Today's ${club.name} daily on LinkedInGuessr`, d = `Five people from ${club.name}. Read their career one clue at a time and guess who. Same five for everyone today, new set tomorrow. Free, no sign-up.`;
+        const esc = x => x.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+        let html = await page.text();
+        html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(t)}</title>`)
+          .replace(/(<meta (?:property="og:title"|name="twitter:title") content=")[^"]*"/g, `$1${esc(t)}"`)
+          .replace(/(<meta (?:name="description"|property="og:description"|name="twitter:description") content=")[^"]*"/g, `$1${esc(d)}"`)
+          .replace(/(<meta property="og:url" content=")[^"]*"/, `$1${url.origin}/c/${club.key}"`);
+        return withSecurity(new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } }));
+      }
     }
     return withSecurity(await env.ASSETS.fetch(request));
   }

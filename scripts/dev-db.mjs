@@ -14,4 +14,5 @@ run("migrations/0002_names.sql");
 run("migrations/0003_accounts.sql");
 run("migrations/0004_public_figures.sql");
 run("migrations/0005_funnel.sql");
+run("migrations/0006_clubs.sql");
 run(".wrangler/dev-fixtures.sql");
