@@ -13,6 +13,9 @@ await build({
   entryPoints: [join(root, "src/worker.js")], bundle: true, format: "esm", target: "es2022",
   outfile: join(dist, "_worker.js"), minify: false, legalComments: "none"
 });
+// pdf.js for the optional LinkedIn "Save to PDF" import: copied from node_modules, served from our own origin, loaded only on demand.
+mkdirSync(join(dist, "vendor"), { recursive: true });
+for (const f of ["pdf.min.mjs", "pdf.worker.min.mjs"]) cpSync(join(root, "node_modules/pdfjs-dist/build", f), join(dist, "vendor", f));
 writeFileSync(join(dist, "_routes.json"), JSON.stringify({ version: 1, include: ["/api/*"], exclude: [] }));
 
 // Guard: nothing that looks like profile data may ship as a static asset.

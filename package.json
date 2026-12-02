@@ -16,6 +16,7 @@
     "dev": "node scripts/build.mjs && node scripts/dev-db.mjs && npx wrangler pages dev dist --binding ENVIRONMENT=dev --port 8788"
   },
   "devDependencies": {
-    "esbuild": "^0.25.12"
+    "esbuild": "^0.25.12",
+    "pdfjs-dist": "^6.5.438"
   }
 }

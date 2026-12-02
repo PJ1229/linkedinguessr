@@ -31,6 +31,7 @@ function toast(msg) {
   setTimeout(() => t.remove(), 2200);
 }
 
+const inviteLink = code => `${location.origin}/?invite=${code}`;
 const loginUrl = () => `/api/auth/linkedin/start${store.invite ? `?invite=${encodeURIComponent(store.invite)}` : ""}`;
 function authChip() {
   if (account) return `<a class="chip signin" href="#/me" aria-label="Your account">${account.picture ? `<img src="${esc(account.picture)}" alt="" referrerpolicy="no-referrer">` : ""}${esc(account.firstName)}</a>`;
@@ -77,7 +78,8 @@ async function home() {
   const schools = daily?.local?.schools || [];
   const localBtn = mySchool ? `<a class="btn" id="localdaily" href="#/play?mode=local&school=${encodeURIComponent(mySchool.key)}">Local daily · ${esc(mySchool.label)}</a>`
     : schools.length ? `<label class="localpick">Local daily <select id="localpick" aria-label="Pick a school for the Local Daily"><option value="">Pick your school…</option>${schools.map(x => `<option value="${esc(x.key)}">${esc(x.label)} (${x.count})</option>`).join("")}</select></label>` : "";
-  shell(`<main class="page"><section class="hero">
+  const invited = store.invite && !account ? `<p class="invitebar">🎉 A friend invited you. Play today's daily${config.linkedinLogin ? `, then <a href="${esc(loginUrl())}">sign in with LinkedIn</a> to join their circle and earn niche bonuses` : ""}.</p>` : "";
+  shell(`<main class="page">${invited}<section class="hero">
     <h1>Who is <span>this</span>?</h1>
     <p>Read a stranger's career path one clue at a time and name them. Fewer clues, more points. It's someone in your extended network.</p>
     <div class="row">${n ? `<a class="btn yellow" id="daily" href="#/play?mode=daily">Today's Daily #${config.dailyNumber} · Top tech people${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a><button class="btn" id="play">Play 5 rounds</button>` : ""}<a class="btn ${n ? "ghost" : "yellow"}" href="#/join">Add your profile</a></div>
@@ -307,18 +309,22 @@ function renderSummary(s) {
       </tbody></table>
       <canvas class="share" id="card" width="1080" height="1350" aria-label="Share card"></canvas>
       ${!account && config.linkedinLogin ? `<div class="promo"><b>Keep your streak and bring friends in.</b><span>Sign in with LinkedIn in one tap to save streaks, get your invite link, and play people from your circle.</span><a class="btn yellow" href="${esc(loginUrl())}">Sign in with LinkedIn</a></div>` : ""}
+      ${s.daily ? `<p class="sub tiny" style="text-align:center">${s.daily.kind === "local" ? "" : "Come back tomorrow for a new Daily and keep your streak. "}Your friends can play the same five.</p>` : `<a class="btn yellow wide" href="#/play?mode=daily" id="todaycta">Play today's Daily #${config.dailyNumber} · Top tech people</a>`}
+      ${account?.inviteCode ? `<div class="promo"><b>Bring friends into your circle</b><span>People who join through your link earn you a niche bonus: ×1.5 for 2nd connections, ×2 for 3rd and beyond.</span><div class="copy"><input type="text" readonly value="${esc(inviteLink(account.inviteCode))}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(inviteLink(account.inviteCode))}">Copy</button></div></div>` : ""}
       <div class="row"><button class="btn yellow" id="share">Share</button><button class="btn" id="challenge">Challenge a friend</button><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
     </div></div></section>`, { status: "" });
   requestAnimationFrame(() => setTimeout(() => { const ba = document.getElementById("bar-base"), num = document.getElementById("ptsnum"); if (!ba || !num) return; ba.style.width = `${pct * 100}%`; countUp(num, s.score, 1400); }, 60));
   drawShareCard(document.getElementById("card"), s);
   document.getElementById("again").addEventListener("click", () => { store.game = null; const same = location.hash === "#/play"; location.hash = "#/play"; if (same) play(); });
   document.getElementById("share").addEventListener("click", () => share(s, false));
+  wireCopy();
+  document.getElementById("todaycta")?.addEventListener("click", () => { store.game = null; });
   document.getElementById("challenge").addEventListener("click", () => share(s, true));
 }
 
 function shareText(s, link) {
   const head = s.daily ? (s.daily.kind === "local" ? `LinkedInGuessr Local Daily` : `LinkedInGuessr Daily #${s.daily.number}`) : "LinkedInGuessr";
-  return `${head} · ${fmt(s.score)} pts\n${s.rounds.map(rowGlyphs).join("\n")}\n${link ? "Can you beat me? " : ""}${link || location.origin}`;
+  return `${head} · ${fmt(s.score)} pts\n${s.rounds.map(rowGlyphs).join("\n")}\n${link ? "Can you beat me? " : ""}${link || (account?.inviteCode ? inviteLink(account.inviteCode) : location.origin)}`;
 }
 
 async function share(s, challenge) {
@@ -393,7 +399,7 @@ function removalModal(p) {
 
 // ---------------- join / edit ----------------
 function stepRow(c = {}, i = 0) {
-  return `<div class="step" data-i="${i}">
+  return `<div class="step" data-i="${i}" data-desc="${esc(c.desc || "")}">
     <input type="text" class="t" maxlength="80" placeholder="Title, e.g. Line Cook" value="${esc(c.title || "")}" aria-label="Step ${i + 1} title">
     <input type="text" class="og" maxlength="100" placeholder="Organization name, e.g. The Michigan Daily" value="${esc(c.org || "")}" aria-label="Step ${i + 1} organization name">
     <input type="number" class="y" min="0" max="50" step="0.5" placeholder="Yrs" value="${c.years ?? ""}" aria-label="Step ${i + 1} years">
@@ -436,7 +442,7 @@ function wireProfileForm(root) {
 function readProfileForm(root) {
   return {
     displayName: root.querySelector("#dn").value.trim(),
-    clues: [...root.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
+    clues: [...root.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
     field: root.querySelector("#fieldsel").value, seniority: root.querySelector("#sen").value || null,
     bio: root.querySelector("#bio").value.trim(), tags: [...root.querySelectorAll('.tag[aria-pressed="true"]')].map(b => b.textContent),
     pivot: root.querySelector("#pivot").checked, linkedinUrl: root.querySelector("#li").value.trim() || null,
@@ -487,7 +493,7 @@ function join(params) {
 
 function joined(r) {
   const edit = `${location.origin}/#/me/${r.editToken}`;
-  const invite = `${location.origin}/#/join?invite=${r.inviteCode}`;
+  const invite = inviteLink(r.inviteCode);
   shell(`<main class="page"><div class="panel">
     <div class="ok"><b>You're in.</b> Your profile is now part of the game.</div>
     <h1>Save your private edit link</h1>
@@ -514,7 +520,7 @@ async function me(token) {
 }
 
 function renderProfilePage(d, { head = "", welcome = "", signout = "", wireOut = null, account: acct = false }) {
-  const p = d.profile, invite = `${location.origin}/#/join?invite=${p.inviteCode}`;
+  const p = d.profile, invite = inviteLink(p.inviteCode);
   shell(`<main class="page"><form class="panel" id="pf" novalidate>
     ${welcome}<h1>${acct ? "Your account" : "Your profile"}</h1>
     ${acct ? head : `<p class="sub">${p.status === "active" ? "Live in the game." : "Hidden from the game while a removal request is reviewed."}${d.invitedBy ? ` Invited by ${esc(d.invitedBy)}.` : ""}</p>
@@ -545,36 +551,115 @@ async function accountPage() {
     if (e.status === 401) { account = null; return home(); }
     return shell(`<main class="page"><div class="panel"><h1>Something went wrong</h1><p class="sub">${esc(e.message)}</p><a class="btn" href="#/">Back</a></div></main>`);
   }
-  const p = d.profile, invite = `${location.origin}/#/join?invite=${p.inviteCode}`;
+  const p = d.profile, invite = inviteLink(p.inviteCode);
   const head = `<div class="acct"><div class="acavatar">${account.picture ? `<img src="${esc(account.picture)}" alt="" referrerpolicy="no-referrer">` : esc(initials(account.name))}</div>
       <div><b>${esc(account.name)}</b><small>Signed in with LinkedIn${account.streak ? ` · 🔥 ${account.streak}-day streak` : ""}</small></div></div>
     <p class="sub tiny">LinkedIn shares only your name, photo and email with this game: no connections, no activity. Your photo stays on this page.</p>
     <div class="stats3"><div><b>${d.network[1]}</b><small>1st</small></div><div><b>${d.network[2]}</b><small>2nd</small></div><div><b>${d.network[3]}</b><small>3rd+</small></div></div>
     <span class="lbl">Your invite link</span><div class="copy" style="margin-bottom:18px"><input type="text" readonly value="${esc(invite)}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(invite)}">Copy</button></div>
     <p class="sub tiny">People who join through your link, and their friends, make up your circle. Your games start with them, then fill up from everyone else.${d.invitedBy ? ` Invited by ${esc(d.invitedBy)}.` : ""}</p>`;
-  const welcome = new URLSearchParams(location.hash.split("?")[1] || "").get("welcome") ? `<div class="ok"><b>You're signed in.</b> You can keep playing as you were.</div>` : "";
+  const qs = new URLSearchParams(location.hash.split("?")[1] || "");
+  const shareTxt = `Think you can guess who I am from my career path? Play LinkedInGuessr: ${invite}`;
+  const welcome = qs.get("joined") ? `<div class="ok joined"><b>🎉 You're in the deck.</b> Friends can now guess you. Send your challenge link and see who gets you in the fewest clues.
+      <div class="copy" style="margin-top:10px"><input type="text" readonly value="${esc(invite)}" aria-label="Your challenge link"><button type="button" class="btn secondary" data-copy="${esc(invite)}">Copy</button></div>
+      <div class="row" style="justify-content:flex-start;margin-top:10px"><button type="button" class="btn yellow" id="sharejoined">Share my link</button><a class="btn secondary" href="#/play?mode=daily">Play today's daily</a></div></div>`
+    : qs.get("welcome") ? `<div class="ok"><b>You're signed in.</b> You can keep playing as you were.</div>` : "";
   const signout = `<p class="foot" style="color:#6e6e73"><button type="button" class="linkbtn" style="color:#6e6e73" id="signout">Sign out</button></p>`;
-  const wireOut = root => root.querySelector("#signout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); account = null; location.hash = "#/"; route(); };
-  if (p.status === "hidden") {
-    shell(`<main class="page"><form class="panel" id="pf" novalidate>${welcome}<h1>Your account</h1>${head}
-      ${store.token ? `<div class="promo"><b>Already added a profile as a guest?</b><span>Attach it to this LinkedIn sign-in instead of making a new one.</span><button type="button" class="btn secondary" id="linkguest">Use my existing profile</button></div>` : ""}
-      <h1 style="margin-top:26px;font-size:22px">Join the game <small style="font-weight:500;color:#6e6e73">(optional)</small></h1>
-      <p class="sub">Pick your career steps from the category lists. Players see one step at a time and never your name until they guess.</p>
-      ${profileForm({ displayName: p.displayName }, { viaAccount: true })}
-      <div class="row" style="justify-content:flex-start"><button class="btn" id="submit">Join the game</button><a class="btn ghost" href="#/play">Just play</a></div>${signout}</form></main>`);
-    const root = document.getElementById("pf");
-    wireProfileForm(root); wireCopy(); wireOut(root);
-    root.querySelector("#linkguest")?.addEventListener("click", async () => {
-      try { await api("/api/auth/link", { method: "POST" }); toast("Linked"); accountPage(); } catch (e) { toast(e.message); }
-    });
-    root.addEventListener("submit", async e => {
-      e.preventDefault(); const btn = root.querySelector("#submit"); btn.disabled = true;
-      try { await api("/api/auth/join", { method: "POST", body: readProfileForm(root) }); account = (await api("/api/auth/me")).account; toast("You're in the game"); accountPage(); }
-      catch (err) { showErrors(root, err); btn.disabled = false; }
-    });
-    return;
-  }
+  const wireOut = root => { root.querySelector("#sharejoined")?.addEventListener("click", async () => { try { if (navigator.share) await navigator.share({ text: shareTxt }); else { await navigator.clipboard.writeText(shareTxt); toast("Copied"); } } catch {} }); root.querySelector("#signout").onclick = async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); account = null; location.hash = "#/"; route(); }; };
+  if (p.status === "hidden") return joinFlow({ d, head, welcome, signout, wireOut, invite });
   renderProfilePage(d, { head, welcome, signout, wireOut, account: true });
+}
+
+
+// ---------------- one-tap sign-in: confirm screen ----------------
+// LinkedIn gave us a name and photo. This one screen is optional: import a "Save to PDF" file (or paste the Experience section),
+// check the rows, tick the box. Skipping it is fine: you can play, keep a streak and share your invite link right away.
+function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
+  const first = (account.name || "").split(" ")[0] || "there";
+  const ev = (kind, method) => api("/api/auth/event", { method: "POST", body: { kind, method } }).catch(() => {});
+  const ill = {
+    more: `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="4" width="36" height="56" rx="7" fill="#fff" stroke="#c7d3e0" stroke-width="2"/><circle cx="32" cy="18" r="6" fill="#0a66c2"/><rect x="22" y="28" width="20" height="4" rx="2" fill="#dbe4ee"/><rect x="22" y="36" width="14" height="4" rx="2" fill="#dbe4ee"/><rect x="40" y="10" width="14" height="14" rx="7" fill="#ffd21f"/><circle cx="43.2" cy="17" r="1.4"/><circle cx="47" cy="17" r="1.4"/><circle cx="50.8" cy="17" r="1.4"/></svg>`,
+    pdf: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M16 6h22l12 12v40H16z" fill="#fff" stroke="#c7d3e0" stroke-width="2"/><path d="M38 6v12h12" fill="#eef5fc" stroke="#c7d3e0" stroke-width="2"/><rect x="21" y="34" width="26" height="14" rx="3" fill="#e5484d"/><text x="34" y="45" font-size="10" font-weight="800" fill="#fff" text-anchor="middle" font-family="Arial">PDF</text></svg>`,
+    up: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 20h18l5 6h25v28H8z" fill="#ffd21f" stroke="#e0b400" stroke-width="2"/><path d="M32 46V32m0 0-6 6m6-6 6 6" stroke="#17132f" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  };
+  shell(`<main class="page"><div class="panel" id="pf">
+    <div class="acct"><div class="acavatar">${account.picture ? `<img src="${esc(account.picture)}" alt="" referrerpolicy="no-referrer">` : esc(initials(account.name))}</div>
+      <div><b>You're in, ${esc(first)}.</b><small>Signed in with LinkedIn${account.streak ? ` · 🔥 ${account.streak}-day streak` : ""}</small></div></div>
+    <div id="import">
+      <h1 style="margin:14px 0 4px;font-size:24px">Add yourself so friends can guess you</h1>
+      <p class="sub">Import your LinkedIn in about 30 seconds. Friends see one career step at a time, and your name only after they guess.</p>
+      <ol class="how3">
+        <li>${ill.more}<span><b>1.</b> Open your profile, tap <b>More</b></span></li>
+        <li>${ill.pdf}<span><b>2.</b> Tap <b>Save to PDF</b></span></li>
+        <li>${ill.up}<span><b>3.</b> Come back, pick the file</span></li>
+      </ol>
+      <a class="btn li-btn" id="openli" href="https://www.linkedin.com/in/me/" target="_blank" rel="noopener">Open my LinkedIn profile</a>
+      <label class="drop" id="drop" for="pdf"><b>Choose your LinkedIn PDF</b><small class="desk">or drag it here</small><small class="touch">from your Files app</small></label>
+      <input type="file" id="pdf" accept="application/pdf,.pdf" hidden>
+      <p class="help">The file is read right here in your browser. It is never uploaded; you check everything before it goes in the game.</p>
+      <details style="margin:10px 0"><summary class="linkbtn" style="display:inline-block">No PDF? Paste instead</summary>
+        <textarea id="paste" rows="6" placeholder="Copy your Experience section from LinkedIn and paste it here" style="width:100%;margin-top:8px"></textarea>
+        <button type="button" class="btn secondary" id="readpaste">Read it</button></details>
+      <div class="row" style="justify-content:flex-start;gap:14px"><button type="button" class="linkbtn" id="byhand">Type my steps instead</button><a class="linkbtn" href="#/play?mode=daily">Skip, just play</a></div>
+    </div>
+    <div class="errors" id="errs" hidden></div>
+    <div id="rows" hidden>
+      <h1 style="margin:14px 0 4px;font-size:22px">Looks right?</h1>
+      <p class="sub">Titles, organizations and descriptions show exactly as written. Fix anything, earliest first (3–6 steps).</p>
+      <div id="steps"></div>
+      <button type="button" class="chip" style="background:#f2f2f7;color:#1d1d1f" id="addstep">＋ Add step</button>
+      <div class="field" style="margin-top:12px"><label for="li">Your LinkedIn link (optional)</label><input id="li" type="url" maxlength="200" placeholder="https://www.linkedin.com/in/your-name"></div>
+      <label class="consent"><input type="checkbox" id="consent"><span>Add me so friends can guess me. This profile joins the <b>public</b> LinkedInGuessr game; my name (from my LinkedIn sign-in) and LinkedIn link (if I add one) show after someone guesses. I can remove myself any time.</span></label>
+      <div class="row" style="justify-content:flex-start"><button class="btn yellow" id="submit">Add me to the game</button></div>
+    </div>
+    ${store.token ? `<div class="promo"><b>Already added a profile as a guest?</b><span>Attach it to this LinkedIn sign-in instead of making a new one.</span><button type="button" class="btn secondary" id="linkguest">Use my existing profile</button></div>` : ""}
+    <div class="promo" id="share-invite"><b>Your personal challenge link</b><span>Friends who join through it become your circle, and their friends earn you a niche bonus (×1.5 for 2nd connections, ×2 for 3rd and beyond).</span>
+      <div class="copy"><input type="text" readonly value="${esc(invite)}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(invite)}">Copy</button></div></div>
+    ${signout}</div></main>`);
+  const root = document.getElementById("pf"), steps = root.querySelector("#steps"), rows = root.querySelector("#rows");
+  wireCopy(); wireOut(root);
+  let method = "hand";
+  const started = (() => { let done = false; return () => { if (!done) { done = true; ev("started"); } }; })();
+  const show = (list, how) => {
+    method = how;
+    const base = list.slice(-6); while (base.length < 3) base.push({});
+    steps.innerHTML = base.map((c, i) => stepRow(c, i)).join(""); rows.hidden = false; root.querySelector("#import").hidden = true;
+    rows.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (list.length) ev("imported", how);
+    return list.length;
+  };
+  steps.addEventListener("click", e => { if (e.target.classList.contains("rm")) { if (steps.children.length <= 3) return toast("At least 3 steps"); e.target.closest(".step").remove(); } });
+  root.querySelector("#addstep").onclick = () => { if (steps.children.length >= 6) return toast("Up to 6 steps"); steps.insertAdjacentHTML("beforeend", stepRow({}, steps.children.length)); };
+  const note = n => toast(n >= 3 ? `Found ${n} steps. Check them and join.` : n ? `Found ${n}. Add what's missing and join.` : "Couldn't read any steps. Paste your Experience section or type them in.");
+  root.querySelector("#openli").addEventListener("click", started);
+  root.querySelector("#byhand").onclick = () => { started(); show([], "hand"); };
+  root.querySelector("#readpaste").onclick = async () => {
+    const t = root.querySelector("#paste").value; if (!t.trim()) return toast("Paste your Experience section first");
+    started(); const { parsePaste } = await import("/importer.js"); note(show(parsePaste(t), "paste"));
+  };
+  const readFile = async f => {
+    if (!f) return; started();
+    if (f.type && !/pdf/i.test(f.type) && !/\.pdf$/i.test(f.name)) return toast("That isn't a PDF. Use LinkedIn's Save to PDF.");
+    if (f.size > 8_000_000) return toast("That file is too big. Try the paste box instead.");
+    toast("Reading your PDF…");
+    try { const m = await import("/importer.js"); note(show(m.parsePdfLines(await m.pdfToLines(f)), "pdf")); }
+    catch { toast("Couldn't read that PDF. Paste your Experience section or type your steps."); }
+  };
+  root.querySelector("#pdf").onchange = e => readFile(e.target.files[0]);
+  const drop = root.querySelector("#drop");
+  ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => readFile(e.dataTransfer?.files?.[0]));
+  root.querySelector("#linkguest")?.addEventListener("click", async () => {
+    try { await api("/api/auth/link", { method: "POST" }); toast("Linked"); accountPage(); } catch (e) { toast(e.message); }
+  });
+  root.querySelector("#submit").onclick = async () => {
+    const btn = root.querySelector("#submit"); btn.disabled = true;
+    const body = { clues: [...steps.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
+      linkedinUrl: root.querySelector("#li").value.trim() || null, consent: root.querySelector("#consent").checked };
+    try { await api("/api/auth/join", { method: "POST", body }); account = (await api("/api/auth/me")).account; location.hash = "#/me?joined=1"; accountPage(); }
+    catch (err) { showErrors(root, err); btn.disabled = false; }
+  };
 }
 
 function privacy() {
