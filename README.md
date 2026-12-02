@@ -122,6 +122,7 @@ Run that file with the MCP `execute` tool, then delete it. Upserts never bring b
 `node scripts/admin-sql.mjs <command>` prints the SQL to run against D1: (`signups` prints counts only: total sign-ins and how many opted in as a playable profile; never names or emails.)
 
 - `removals`: open removal requests
+- `removal-summary` (pending, new in 24h, total, oldest wait in hours), `removal-daily` (per-day counts, ET) and `removal-pending` (ids and display names only, no notes or contact details): what the owner's bot polls to notify about removal requests. A request already hides the profile immediately.
 - `remove <id>`: remove for good (wipes the data, keeps a tombstone so a re-seed skips them)
 - `restore <id>`: put a profile back after a mistaken request
 - `set-owner <profileId>`: mark the owner's sign-up so seeded connections count as their 1st-degree connections
