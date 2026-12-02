@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Daily drip-seed: add the next N (default 20) people who are not in the production database yet.
-//   node scripts/seed-next.mjs [--limit 20] [--data /workspace/linkedinguessr-data/connections.json] [--out /workspace/linkedinguessr-data/seed-next.js] [--dry]
+//   node scripts/seed-next.mjs [--refresh fx-001,fx-002] [--limit 20] [--data /workspace/linkedinguessr-data/connections.json] [--out /workspace/linkedinguessr-data/seed-next.js] [--dry]
 // Order is stable and deterministic: University of Michigan first, then tech/engineering people, then higher "signal"
 // (big tech / notable startups, research labs, founder roles, top internships, engineering/CS majors), then id.
 // Idempotent: the generated JS looks at the ids already in D1 (any status, including removed) when it RUNS and only inserts ids it
@@ -16,6 +16,7 @@ const args = process.argv.slice(2);
 const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
 const path = opt("--data", "/workspace/linkedinguessr-data/connections.json");
 const out = opt("--out", "/workspace/linkedinguessr-data/seed-next.js");
+const refresh = opt("--refresh", "").split(",").filter(Boolean);
 const limit = Math.max(1, Math.min(100, Number(opt("--limit", 20))));
 const DB_ID = process.env.LG_D1_ID || "12a333bf-0f4d-4a65-a28f-ceef4623e0b9";
 const ACCOUNT = process.env.CF_ACCOUNT_ID || "be843dda3784308eefdbce97caf68a7a";
@@ -32,7 +33,13 @@ good.sort((a, b) => b._rank.um - a._rank.um || b._rank.tech - a._rank.tech || b.
 const sqls = seedSql(good, "seed");
 const ordered = good.map((r, i) => [r.id, sqls[i]]);
 const q = `/accounts/${ACCOUNT}/d1/database/${DB_ID}/query`;
-const js = `async () => {
+// --refresh id,id: re-apply corrected data to people already live (updates only active 'seed' rows; a removed person is never touched or revived).
+const js = refresh.length ? `async () => {
+  const run = sql => cloudflare.request({ method: 'POST', path: '${q}', body: { sql } });
+  const all = ${JSON.stringify(ordered.filter(([id]) => refresh.includes(id)))};
+  for (const [, sql] of all) await run(sql);
+  return { refreshed: all.map(a => a[0]) };
+}` : `async () => {
   const run = sql => cloudflare.request({ method: 'POST', path: '${q}', body: { sql } });
   const all = ${JSON.stringify(ordered)};
   const have = new Set((await run("SELECT id FROM profiles")).result[0].results.map(r => r.id));

@@ -107,11 +107,13 @@ async function home() {
 }
 
 // ---------------- play ----------------
-let view = null, choice = null, playKey = "";
+let view = null, choice = null, playKey = "", beatTarget = null;
 
 async function play(params = new URLSearchParams()) {
   const mode = params.get("mode") === "daily" ? "daily" : params.get("mode") === "local" ? "local" : "solo";
   const code = params.get("c") || "";
+  // A challenge link to a daily carries the sender's score and the daily number (never a name): it only counts while that daily is the one being played.
+  beatTarget = mode !== "solo" && Number(params.get("beat")) > 0 ? { score: Math.round(Number(params.get("beat"))), d: params.get("d") || "" } : null;
   const school = params.get("school") || "", fieldPick = params.get("field") || "";
   playKey = mode === "daily" ? "daily" : mode === "local" ? `local:${school}:${fieldPick}` : code ? `c:${code}` : "solo";
   try {
@@ -127,6 +129,21 @@ async function play(params = new URLSearchParams()) {
     store.game = JSON.stringify({ key: playKey, id: view.gameId });
     renderGame();
   } catch (e) { shell(`<main class="page"><div class="panel"><h1>Couldn't start a game</h1><p class="sub">${esc(e.message)}</p><a class="btn" href="#/">Back</a></div></main>`); }
+}
+
+
+// First round of a daily: explain the niche bonus once (dismissible, remembered on this device).
+function nicheHint(r) {
+  if (view.mode !== "daily" || r.index !== 1) return "";
+  let seen = false; try { seen = localStorage.getItem("lg_niche_seen") === "1"; } catch { /* private mode */ }
+  const ms = Object.values(view.daily?.mult || {}), top = ms.length ? Math.max(...ms) : 2;
+  const beat = beatTarget && String(view.daily.number) === String(beatTarget.d || view.daily.number) ? ` A friend scored <b>${fmt(beatTarget.score)}</b>: can you beat it?` : "";
+  if (seen && !beat) return "";
+  const here = r.niche?.multiplier > 1 ? `This one: ×${r.niche.multiplier}.` : "This one: ×1.0.";
+  return `<div class="nichehint" id="nichehint"><span><b>Niche bonus:</b> lesser-known people pay more, up to ×${top.toFixed(1).replace(/\.0$/, "")} today. ${here}${beat}</span><button type="button" class="x" id="nhx" aria-label="Dismiss">✕</button></div>`;
+}
+function wireNicheHint() {
+  document.getElementById("nhx")?.addEventListener("click", () => { try { localStorage.setItem("lg_niche_seen", "1"); } catch { /* ignore */ } document.getElementById("nichehint")?.remove(); });
 }
 
 function stepCard(s, i) {
@@ -155,8 +172,9 @@ function renderGame() {
     `<div class="clue mystery" data-n="?"><h3>Who is this?</h3><p>Type their name, like “Maya R.”</p></div>`;
   const drop = Math.max(0, r.potential.typed - r.potential.next);
   const banner = view.mode === "daily" ? (view.daily.kind === "local" ? `Local daily · ${view.daily.label}` : `Daily #${view.daily.number} · Top tech people`) : view.mode === "challenge" ? "Friend challenge" : "";
+  const hint = nicheHint(r);
   shell(`<main class="play" id="main">
-      <div class="prompt"><div class="kicker">${banner ? `${esc(banner)} · ` : ""}${view.deck && r.index <= view.deck.circle ? "From your circle · " : ""}Round ${r.index} of ${r.total} · Clue ${r.revealed} of ${r.available}</div><h1>Who is this?</h1></div>
+      <div class="prompt"><div class="kicker">${banner ? `${esc(banner)} · ` : ""}${view.deck && r.index <= view.deck.circle ? "From your circle · " : ""}Round ${r.index} of ${r.total} · Clue ${r.revealed} of ${r.available}</div><h1>Who is this?</h1>${hint}</div>
       <section class="path" aria-label="Clues, earliest first">${cards}</section>
     </main>
     <button class="cluebtn" id="clue" ${locked ? "" : "disabled"}>＋ Next clue <small>${locked ? `−${fmt(drop)} pts` : "none left"}</small></button>
@@ -169,6 +187,7 @@ function renderGame() {
       <div class="opts" id="opts" role="group" aria-label="Name choices" hidden>${r.options.map(o => `<button type="button" class="opt" data-id="${esc(o.id)}" ${r.eliminated.includes(o.id) ? "disabled" : ""}>${esc(o.label)}</button>`).join("")}</div>
       <button type="button" class="linkbtn dim" id="giveup">I give up</button>
     </form>`, { status: statusBox(r.index, r.total, r.score, r.niche) });
+  wireNicheHint();
 
   const form = document.getElementById("guess"), go = document.getElementById("go"), typed = document.getElementById("typed"), sugg = document.getElementById("sugg");
   const opts = document.getElementById("opts");
@@ -305,6 +324,7 @@ function renderSummary(s) {
   const extra = [
     s.daily ? `${s.daily.kind === "local" ? `Local daily · ${s.daily.label}` : `Daily #${s.daily.number}`}${s.daily.beatPct != null ? ` · you beat ${s.daily.beatPct}% of players today` : ` · first player today`}` : "",
     streakLine,
+    s.daily && beatTarget && String(s.daily.number) === String(beatTarget.d || s.daily.number) ? (s.score > beatTarget.score ? `You beat your friend’s ${fmt(beatTarget.score)}!` : s.score === beatTarget.score ? `Tied your friend’s ${fmt(beatTarget.score)}` : `Your friend scored ${fmt(beatTarget.score)}. Play again tomorrow to catch up.`) : "",
     s.challenge ? (s.score > s.challenge.creatorScore ? `You beat your friend’s ${fmt(s.challenge.creatorScore)}!` : s.score === s.challenge.creatorScore ? `Tied your friend’s ${fmt(s.challenge.creatorScore)}` : `Your friend scored ${fmt(s.challenge.creatorScore)}`) : ""
   ].filter(Boolean);
   shell(`<section class="result summary" aria-label="Final score">
@@ -322,27 +342,36 @@ function renderSummary(s) {
       </tbody></table>
       <canvas class="share" id="card" width="1080" height="1350" aria-label="Share card"></canvas>
       ${!account && config.linkedinLogin ? `<div class="promo"><b>Keep your streak and bring friends in.</b><span>Sign in with LinkedIn in one tap to save streaks, get your invite link, and play people from your circle.</span><a class="btn yellow" href="${esc(loginUrl())}">Sign in with LinkedIn</a></div>` : ""}
-      ${s.daily ? `<p class="sub tiny" style="text-align:center">${s.daily.kind === "local" ? "" : "Come back tomorrow for a new Daily and keep your streak. "}Your friends can play the same five.</p>` : `<a class="btn yellow wide" href="#/play?mode=daily" id="todaycta">Play today's Daily #${config.dailyNumber} · Top tech people</a>`}
+      ${s.daily ? `<p class="sub tiny" style="text-align:center">${s.daily.kind === "local" ? "" : "Come back tomorrow for a new Daily and keep your streak. "}The challenge link has no names in it: friends play the same five people and see your score to beat.</p>` : `<a class="btn yellow wide" href="#/play?mode=daily" id="todaycta">Play today's Daily #${config.dailyNumber} · Top tech people</a>`}
       ${account?.inviteCode ? `<div class="promo"><b>Bring friends into your circle</b><span>People who join through your link earn you a niche bonus: ×1.5 for 2nd connections, ×2 for 3rd and beyond.</span><div class="copy"><input type="text" readonly value="${esc(inviteLink(account.inviteCode))}" aria-label="Invite link"><button type="button" class="btn secondary" data-copy="${esc(inviteLink(account.inviteCode))}">Copy</button></div></div>` : ""}
-      <div class="row"><button class="btn yellow" id="share">Share</button><button class="btn" id="challenge">Challenge a friend</button><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
+      <div class="row"><button class="btn yellow" id="share">Share</button><button class="btn" id="challenge">${s.daily ? (s.daily.kind === "local" ? "Challenge a friend on this Local daily" : "Challenge a friend on this daily") : "Challenge a friend"}</button><button class="btn secondary" id="again">Play again</button>${store.token ? "" : `<a class="btn secondary" href="#/join">Add your profile</a>`}</div>
     </div></div></section>`, { status: "" });
   requestAnimationFrame(() => setTimeout(() => { const ba = document.getElementById("bar-base"), num = document.getElementById("ptsnum"); if (!ba || !num) return; ba.style.width = `${pct * 100}%`; countUp(num, s.score, 1400); }, 60));
   drawShareCard(document.getElementById("card"), s);
   document.getElementById("again").addEventListener("click", () => { store.game = null; const same = location.hash === "#/play"; location.hash = "#/play"; if (same) play(); });
-  document.getElementById("share").addEventListener("click", () => share(s, false));
+  document.getElementById("share").addEventListener("click", () => share(s, !!s.daily));
   wireCopy();
   document.getElementById("todaycta")?.addEventListener("click", () => { store.game = null; });
   document.getElementById("challenge").addEventListener("click", () => share(s, true));
 }
 
+// Challenge link for a daily: same people for everyone in that bucket today, plus my score to beat. No names anywhere; my invite code rides along when I'm signed in.
+function dailyLink(s) {
+  const d = s.daily;
+  if (!d) return null;
+  const q = new URLSearchParams(d.kind === "local" && d.school ? { mode: "local", school: d.school, field: d.field || "tech" } : { mode: "daily" });
+  q.set("beat", String(s.score)); q.set("d", String(d.number));
+  return `${location.origin}/${account?.inviteCode ? `?invite=${encodeURIComponent(account.inviteCode)}` : ""}#/play?${q}`;
+}
 function shareText(s, link) {
-  const head = s.daily ? (s.daily.kind === "local" ? `LinkedInGuessr Local Daily` : `LinkedInGuessr Daily #${s.daily.number}`) : "LinkedInGuessr";
-  return `${head} · ${fmt(s.score)} pts\n${s.rounds.map(rowGlyphs).join("\n")}\n${link ? "Can you beat me? " : ""}${link || (account?.inviteCode ? inviteLink(account.inviteCode) : location.origin)}`;
+  const head = s.daily ? (s.daily.kind === "local" ? `LinkedInGuessr Local Daily${s.daily.label ? ` · ${s.daily.label}` : ""}` : `LinkedInGuessr Daily #${s.daily.number}`) : "LinkedInGuessr";
+  return `${head} · ${fmt(s.score)} pts\n${s.rounds.map(rowGlyphs).join("\n")}\n${link ? "Same five people for everyone today. Can you beat me? " : ""}${link || (account?.inviteCode ? inviteLink(account.inviteCode) : location.origin)}`;
 }
 
 async function share(s, challenge) {
   let link = null;
-  if (challenge) {
+  if (s.daily) link = dailyLink(s);
+  else if (challenge) {
     try {
       const gid = lastGameId;
       const { code } = await api("/api/challenges", { method: "POST", body: { gameId: gid } });

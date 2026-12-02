@@ -199,7 +199,7 @@ async function summary(env, g) {
     const day = s.daily.day, scope = s.daily.scope || day;
     await env.DB.prepare("INSERT OR IGNORE INTO daily_results (day, game_id, score) VALUES (?, ?, ?)").bind(scope, g.id, s.score).run();
     const t = await env.DB.prepare("SELECT count(*) n, sum(CASE WHEN score < ? THEN 1 ELSE 0 END) below FROM daily_results WHERE day = ?").bind(s.score, scope).first();
-    out.daily = { day, number: s.daily.number, kind: s.daily.kind || "global", label: s.daily.label || null, players: t.n, beatPct: t.n > 1 ? Math.round(((t.below || 0) / (t.n - 1)) * 100) : null };
+    out.daily = { day, number: s.daily.number, kind: s.daily.kind || "global", label: s.daily.label || null, school: s.daily.school || null, field: s.daily.field || null, players: t.n, beatPct: t.n > 1 ? Math.round(((t.below || 0) / (t.n - 1)) * 100) : null };
     if ((s.daily.kind || "global") === "global") { const st = await recordDaily(env, g.player_id, day); if (st) out.daily.streak = st; }
   }
   if (s.challenge) out.challenge = { code: s.challenge, creatorScore: s.challengeScore };
