@@ -317,3 +317,7 @@ canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: bloc
   body.kb .kbclue b{color:var(--yellow);margin-right:6px}
 }
 @media (max-width:700px){.niche{line-height:1.2;padding:6px 12px;font-size:12px}}
+.localpick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;color:var(--ink-2)}
+.localpick select{min-height:44px;border-radius:12px;padding:0 10px;max-width:46vw;background:rgba(255,255,255,.12);color:var(--ink);border:1px solid rgba(255,255,255,.25)}
+.localpick select option{color:#1d1d1f}
+.localpick .btn{min-height:44px}

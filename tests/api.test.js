@@ -112,7 +112,7 @@ test("daily deck is identical for everyone; challenge links replay the same peop
   assert.deepEqual(a, b);
   assert.equal(a.length, 5);
   assert.ok(a.every(id => id.startsWith("pf-")), "the Global Daily is public tech figures only, never connections");
-  assert.equal(DB.raw.prepare("SELECT count(*) n FROM daily_decks").get().n, 1);
+  assert.equal(DB.raw.prepare("SELECT count(*) n FROM daily_decks").get().n, 2, "one deck row + one bonus row, cached for everyone");
 
   // Play a full daily, then challenge a friend.
   let v = (await api("/api/games", { method: "POST", body: { mode: "daily" } })).data;
@@ -172,7 +172,11 @@ test("Local Daily: same-school people first, public figures from that school nex
   assert.ok(figs.every(n => ["Larry Page", "Tony Fadell"].includes(n)), "figures from the same school fill the rest: " + figs);
   const ms = await ids("michigan state university");
   assert.ok(ms.ids.includes("t4") && ms.ids.length === 5 && ms.v.daily.filler === 4, "sparse school is topped up with figures");
-  assert.equal((await api("/api/games", { method: "POST", body: { mode: "local" } })).status, 400); // guest must pick a school
+  assert.equal((await api("/api/games", { method: "POST", body: { mode: "local" } })).status, 201); // guests with no pick default to UMich + tech
+  // field bucket: same school AND same field. Nobody here is in film, so the film daily falls back to same-school people + figures
+  const film = (await api("/api/games", { method: "POST", body: { mode: "local", school: "university of michigan", field: "creative" } })).data;
+  assert.equal(film.daily.field, "creative"); assert.match(film.daily.label, /Film & creative/);
+  assert.ok(DB.raw.prepare("SELECT count(*) n FROM daily_decks WHERE day LIKE '%local:university of michigan:creative%'").get().n >= 1);
   // same school, same day: same deck
   assert.deepEqual((await ids("university of michigan")).ids, um.ids);
 });

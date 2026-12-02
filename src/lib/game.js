@@ -25,14 +25,14 @@ export function buildSteps(p) {
 }
 
 // Hidden state for one round. `pool` = the other active profiles, used for the 3 decoy name choices.
-export function makeRound(p, { pool = [], rnd = Math.random, degree = null, loggedIn = false } = {}) {
+export function makeRound(p, { pool = [], rnd = Math.random, degree = null, loggedIn = false, multiplier: fixedMultiplier = null, niche: fixedNiche = null } = {}) {
   const total = buildSteps(p).length;
   const decoys = shuffle(pool.filter(o => o.id !== p.id && o.displayName !== p.displayName), rnd).slice(0, 3);
   const options = shuffle([p, ...decoys], rnd).map((o, i) => ({ id: String(i), label: o.fullName || o.displayName, correct: o.id === p.id }));
-  const multiplier = nicheMultiplier(degree, loggedIn);
+  const multiplier = fixedMultiplier ?? nicheMultiplier(degree, loggedIn);
   return {
     profileId: p.id, total, revealed: 1, wrong: 0, options, eliminated: [],
-    degree, multiplier, niche: nicheLabel(degree, loggedIn), done: false
+    degree, multiplier, niche: fixedNiche ?? nicheLabel(degree, loggedIn), done: false
   };
 }
 

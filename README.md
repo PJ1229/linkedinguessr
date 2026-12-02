@@ -134,3 +134,9 @@ Run that file with the MCP `execute` tool, then delete it. Upserts never bring b
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Daily composition, signal and the drip-seed
+- **Signal** (`src/lib/signal.js`): 0–100 from the career steps only (big tech / notable startups +30, top internship there +10, research lab +10, real founder role +15, tech titles up to +15, engineering/CS degree +15). Public figures use fixed fame tiers.
+- **Daily mix**: ~3 popular + 1 mid + 1 niche, easiest first. **Niche bonus** on every daily round = `1 + clamp((70 − popularity) / 70, 0, 1)`, rounded to 0.1 (×1.0 for well-known, up to ×2.0). Tech Local dailies use the signal score; other fields rank inside their own pool (top ×1.0, bottom ×2.0). Bonuses are stored with the deck, so everyone gets the same ones.
+- **Local Daily** = same school AND same field (tech, film/creative, business, health, sports, education, public service). Detected from your profile; guests pick (default UMich + tech). Decks are cached per (school, field, day).
+- **Drip-seed**: `node scripts/seed-next.mjs --limit 20` writes `/workspace/linkedinguessr-data/seed-next.js`; run it with the Cloudflare MCP `execute` tool, then delete it. Order: UMich → tech → signal → id. It only inserts ids D1 has never seen (removed people are never revived).
