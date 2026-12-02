@@ -1,26 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { similarity, accuracyFromSimilarity } from "../src/lib/match.js";
+import { matchName, suggest, maskNames, firstNameCounts, norm } from "../src/lib/names.js";
 import { potentialPoints, nicheMultiplier, roundScore } from "../src/lib/scoring.js";
 import { buildAdjacency, degreesFrom } from "../src/lib/graph.js";
 import { validateProfileInput } from "../src/lib/profile.js";
-import { makeRound, grade } from "../src/lib/game.js";
+import { makeRound, publicRound, applyGuess, buildSteps, seeded, shuffle } from "../src/lib/game.js";
 
-test("fuzzy matching accepts close titles and rejects unrelated ones", () => {
-  assert.ok(similarity("sr software eng", "Senior Software Engineer") >= 0.85);
-  assert.ok(similarity("software developer", "Software Engineer") >= 0.85);
-  assert.ok(similarity("data scientst", "Data Scientist") >= 0.85);
-  assert.ok(similarity("software engineer", "Senior Software Engineer") >= 0.7);
-  assert.ok(similarity("nurse", "Registered Nurse") >= 0.55);
-  assert.equal(accuracyFromSimilarity(similarity("chef", "Data Scientist")), 0);
-});
-
-test("scoring: 5,000 max, decays per clue, choices cap at 80%", () => {
+test("scoring: 5,000 max, decays per clue, choices cap at 50%", () => {
   assert.equal(potentialPoints(1, 4), 5000);
   assert.equal(potentialPoints(2, 4), 3750);
   assert.equal(potentialPoints(4, 4), 1250);
-  assert.equal(potentialPoints(1, 4, "choice"), 4000);
-  assert.deepEqual(roundScore({ revealed: 1, available: 3, accuracy: 1, mode: "typed", multiplier: 2 }), { base: 5000, total: 10000 });
+  assert.equal(potentialPoints(1, 4, "choice"), 2500);
+  assert.deepEqual(roundScore({ revealed: 1, total: 3, solved: true, mode: "typed", multiplier: 2 }), { base: 5000, total: 10000 });
+  assert.deepEqual(roundScore({ revealed: 3, total: 3, solved: false, mode: "typed", multiplier: 2 }), { base: 0, total: 0 });
 });
 
 test("niche multiplier by degree", () => {
@@ -50,15 +42,79 @@ test("sign-up validation rejects company names and bad input", () => {
   assert.ok(validateProfileInput({ ...ok, bio: "x".repeat(400) }).errors);
 });
 
-test("rounds hide the answer and grade both modes", () => {
-  const p = { id: "x", field: "Engineering & Tech", clues: [{ order: 1, title: "Line Cook", orgType: "restaurant", years: 3 }, { order: 2, title: "Sous Chef", orgType: "restaurant", years: 2 }, { order: 3, title: "Bootcamp Student", orgType: "coding bootcamp", years: 1 }, { order: 4, title: "Data Scientist", orgType: "tech startup", years: 2 }] };
-  const r = makeRound(p, { type: "role" });
-  assert.equal(r.available, 3); assert.equal(r.answer, "Data Scientist");
-  assert.equal(r.options.length, 4);
-  assert.ok(r.options.some(o => o.label === "Data Scientist"));
-  assert.equal(grade(r, { mode: "typed", text: "data scientist" }).base, 5000);
-  const right = r.options.find(o => o.label === "Data Scientist");
-  assert.equal(grade(r, { mode: "choice", optionId: right.id }).base, 4000);
-  const f = makeRound(p, { type: "field" });
-  assert.equal(grade(f, { mode: "typed", text: "tech" }).base, 5000);
+const people = [
+  { id: "a", displayName: "Mitch C.", fullName: "Mitchell Cole" },
+  { id: "b", displayName: "Priya B.", fullName: "Priya Brandt" },
+  { id: "c", displayName: "Alex M.", fullName: "Alexander Moreau" },
+  { id: "d", displayName: "Alex T.", fullName: "Alex Tran" },
+  { id: "e", displayName: "José R.", fullName: "José Ríos" }
+];
+const counts = firstNameCounts(people);
+
+test("name matching is forgiving but not careless", () => {
+  const [mitch, priya, alexM, , jose] = people;
+  assert.equal(matchName("Mitchell Cole", mitch, counts), "yes");
+  assert.equal(matchName("  mitch c ", mitch, counts), "yes");
+  assert.equal(matchName("Mitchel Cole", mitch, counts), "yes");       // typo
+  assert.equal(matchName("Mitch", mitch, counts), "yes");              // unique first name
+  assert.equal(matchName("Cole", mitch, counts), "no");                // last name alone is not enough
+  assert.equal(matchName("Mike C", mitch, counts), "no");              // Mike is Michael, not Mitchell
+  assert.equal(matchName("Piya Brandt", priya, counts), "yes");
+  assert.equal(matchName("priya b.", priya, counts), "yes");
+  assert.equal(matchName("Alex", alexM, counts), "need-initial");      // two Alexes in the deck
+  assert.equal(matchName("Alex M", alexM, counts), "yes");
+  assert.equal(matchName("Alex T", alexM, counts), "no");
+  assert.equal(matchName("Alexander Moreau", alexM, counts), "yes");
+  assert.equal(matchName("Jose Rios", jose, counts), "yes");           // accents
+  assert.equal(matchName("Priya B", mitch, counts), "no");
+  assert.equal(norm("José  Ríos"), "jose rios");
+});
+
+test("autocomplete suggests display names only, never full names", () => {
+  const out = suggest("mit", people);
+  assert.deepEqual(out, ["Mitch C."]);
+  assert.ok(!JSON.stringify(suggest("alex", people)).includes("Moreau"));
+  assert.deepEqual(suggest("zz", people), []);
+});
+
+test("names are masked inside clue text", () => {
+  assert.ok(!maskNames("Mitchell led the team; Cole shipped it", people[0]).match(/Mitchell|Cole/));
+});
+
+test("seeded shuffle is deterministic (daily deck)", () => {
+  const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  assert.deepEqual(shuffle(ids, seeded("d1")), shuffle(ids, seeded("d1")));
+  assert.notDeepEqual(shuffle(ids, seeded("d1")), shuffle(ids, seeded("d2")));
+});
+
+test("rounds reveal clues in order, hide the name, and score by clues used", () => {
+  const p = { id: "x", displayName: "Mitch C.", fullName: "Mitchell Cole", field: "Engineering & Tech", tags: ["robots"], bio: "Mitchell builds things.",
+    clues: [{ order: 1, title: "Line Cook", orgType: "restaurant", years: 3 }, { order: 2, title: "Sous Chef", orgType: "restaurant", years: 2 }, { order: 3, title: "Data Scientist", orgType: "tech startup", years: 2 }] };
+  const steps = buildSteps(p);
+  assert.deepEqual(steps.map(s => s.kind), ["clue", "clue", "clue", "field", "tags", "bio"]);
+  assert.ok(!steps.at(-1).value.includes("Mitchell"));
+  const pool = people.slice(1).map(o => ({ ...o, id: "o" + o.id }));
+  const mk = () => makeRound(p, { pool, degree: 1, loggedIn: true });
+  let r = mk();
+  assert.equal(r.total, 6); assert.equal(r.revealed, 1);
+  const pub = publicRound(r, p, { index: 1, total: 5, score: 0 });
+  assert.equal(pub.steps.length, 1);
+  assert.ok(!JSON.stringify(pub).includes("Mitchell") && !JSON.stringify(pub).includes("Cole"));
+  assert.equal(pub.options.length, 4);
+  // wrong guess unlocks the next clue and costs points
+  assert.equal(applyGuess(r, p, { mode: "typed", text: "Priya B" }, counts).status, "wrong");
+  assert.equal(r.revealed, 2);
+  const ok = applyGuess(r, p, { mode: "typed", text: "mitch cole" }, counts);
+  assert.equal(ok.status, "correct");
+  assert.equal(r.result.base, Math.round(5000 * (1 - 1 / 6)));
+  // picking from choices earns half
+  r = mk();
+  const right = r.options.find(o => o.correct);
+  assert.equal(applyGuess(r, p, { mode: "choice", optionId: right.id }, counts).status, "correct");
+  assert.equal(r.result.base, 2500);
+  // running out of clues ends the round with zero
+  r = mk();
+  let last;
+  for (let i = 0; i < 6; i++) last = applyGuess(r, p, { mode: "typed", text: "Priya Brandt" }, counts);
+  assert.equal(last.status, "failed"); assert.equal(r.result.points, 0); assert.ok(r.done);
 });

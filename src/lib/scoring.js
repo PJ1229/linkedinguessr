@@ -1,17 +1,17 @@
-// GeoGuessr-style scoring: 5,000 max per round, fewer clues = more points.
+// GeoGuessr-style scoring for name guessing: 5,000 max per round, each extra clue costs a slice.
 export const MAX_POINTS = 5000;
 export const ROUNDS_PER_GAME = 5;
-export const CHOICE_CAP = 0.8; // picking from choices earns up to 80%; typing earns 100%
+export const CHOICE_CAP = 0.5; // picking from 4 name choices earns up to 50%; typing earns 100%
 
-// revealed: clues shown so far (1..available)
-export function clueFactor(revealed, available) {
-  if (available <= 1) return 1;
-  const r = Math.min(Math.max(revealed, 1), available);
-  return 1 - (r - 1) / available;
+// revealed: clues shown so far (1..total)
+export function clueFactor(revealed, total) {
+  if (total <= 1) return 1;
+  const r = Math.min(Math.max(revealed, 1), total);
+  return 1 - (r - 1) / total;
 }
 
-export function potentialPoints(revealed, available, mode = "typed") {
-  return Math.round(MAX_POINTS * clueFactor(revealed, available) * (mode === "choice" ? CHOICE_CAP : 1));
+export function potentialPoints(revealed, total, mode = "typed") {
+  return Math.round(MAX_POINTS * clueFactor(revealed, total) * (mode === "choice" ? CHOICE_CAP : 1));
 }
 
 // Niche bonus from connection degree. null/undefined degree = not connected.
@@ -30,7 +30,7 @@ export function nicheLabel(degree, loggedIn) {
   return "Outside your network";
 }
 
-export function roundScore({ revealed, available, accuracy, mode, multiplier }) {
-  const base = Math.round(potentialPoints(revealed, available, mode) * accuracy);
+export function roundScore({ revealed, total, solved, mode, multiplier }) {
+  const base = solved ? potentialPoints(revealed, total, mode) : 0;
   return { base, total: Math.round(base * multiplier) };
 }

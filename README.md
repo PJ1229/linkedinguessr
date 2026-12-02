@@ -1,6 +1,6 @@
 # LinkedInGuessr
 
-A GeoGuessr-style game about careers. Each round shows someone's career path one clue at a time, earliest first. Guess what they do now, the field they're in, or their next move. Fewer clues, more points.
+A GeoGuessr-style game about people. Each round shows someone's career path one clue at a time (earliest role first, then field, tags and a short bio) and you guess **who they are**. Fewer clues, more points.
 
 **Live:** https://linkedinguessr.pages.dev
 
@@ -17,9 +17,13 @@ Not affiliated with LinkedIn. Nothing here scrapes LinkedIn.
 
 ## How it plays
 
-- 5 rounds a game. Each round is one of: **Current role** (guess the last step), **Next move** (guess the step after the clues shown) or **Field**.
+- 5 rounds a game. Every round has one goal: **name the person**. Clues unlock one at a time: each career step (earliest first), then field, tags, and the bio last. A wrong guess unlocks the next clue. Type with autocomplete (display names only; forgiving about case, accents, nicknames and typos; a bare first name needs a last initial when others share it), or pick from 4 names for half the points. Names never appear in URLs or share text.
 - Answer by **typing** (fuzzy matched: abbreviations like "sr swe", typos and synonyms count) or by **picking** one of four choices.
-- **Scoring** follows GeoGuessr: up to **5,000 points** a round. Each extra clue costs `5000 / clues available`. Typed answers earn up to 100%, picked choices up to 80%. Close typed answers earn partial credit; a wrong choice from the right field earns 25%.
+- **Scoring** follows GeoGuessr: up to **5,000 points** a round. Each extra clue costs `5000 / clues available`. Typed answers earn up to 100%, picked choices up to 50%. A stumped round scores 0.
+- **Daily challenge:** the same 5 people for everyone each day (America/Detroit), with a device-local streak and a "beat X% of players" line.
+- **Challenge a friend:** after a game, share a link (`/#/play?c=<random code>`) that replays the same 5 people. The code never contains a name.
+- **Share card:** a Wordle-style grid, one row per round (🟨 per extra clue, then 🟩 typed, 🟦 picked, 🟥 stumped). No names.
+- **Stumped stats:** the home page lists the people who stump the most players (3+ plays, real profiles only).
 - **Niche bonus:** signed-up players earn ×1 for 1st connections, ×1.5 for 2nd and ×2 for 3rd+ or anyone outside their network. Logged-out players get base points.
 - **Connection degree** comes from an invite graph. Every sign-up gets an invite link; whoever joins through it is a 1st-degree connection. Seeded connections are 1st-degree to the owner's profile (see "Owner" below). Degrees are a breadth-first search over those edges.
 - A round result screen with an animated points bar, then a final summary with a per-round breakdown and a share card (image + emoji text).
@@ -28,7 +32,7 @@ Not affiliated with LinkedIn. Nothing here scrapes LinkedIn.
 
 - **Cloudflare Pages** (free tier), direct upload, no Git connection.
 - **Pages advanced-mode worker** (`src/worker.js` → `dist/_worker.js`) for `/api/*`; everything else is static (`public/`).
-- **D1** (`linkedinguessr`, binding `DB`) for profiles, games, removal requests and rate limits.
+- **D1** (`linkedinguessr`, binding `DB`) for profiles, games, removal requests, rate limits, daily decks and results, challenges and per-profile stats.
 - **Turnstile** on sign-up, plus per-network rate limits (hashed IP) and strict length limits.
 - Vanilla JS + CSS, system font (SF Pro on Apple devices). No framework, one dev dependency (esbuild).
 
@@ -93,7 +97,7 @@ Direct upload through the Cloudflare API (the same stage → upload → deploy p
 
 Project settings (already set, both environments): D1 binding `DB → linkedinguessr (12a333bf-0f4d-4a65-a28f-ceef4623e0b9)`, secrets `RATE_SALT`, `TURNSTILE_SECRET`, and `TURNSTILE_SITE_KEY`. Preview and production share the one D1 database. No secrets live in this repo.
 
-Schema changes: add a file under `migrations/` and run it with the D1 query API (or `npx wrangler d1 execute linkedinguessr --remote --file ...`).
+Schema changes: add a file under `migrations/` and run it with the D1 query API (or `npx wrangler d1 execute linkedinguessr --remote --file ...`). Migrations so far: `0001_init.sql`, `0002_names.sql` (additive, safe to apply before deploying the code that uses it).
 
 ## Loading the real seed
 

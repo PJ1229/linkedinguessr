@@ -2,7 +2,8 @@
 // Everything outside /api/* is a static asset served by env.ASSETS.
 import { validateProfileInput, LIMITS } from "./lib/profile.js";
 import { ORG_TYPES, FIELDS, SUGGESTED_TAGS } from "./lib/taxonomy.js";
-import { makeRound, publicRound, grade, shuffle, ROUNDS_PER_GAME } from "./lib/game.js";
+import { makeRound, publicRound, applyGuess, buildSteps, shuffle, seeded, ROUNDS_PER_GAME } from "./lib/game.js";
+import { suggest, firstNameCounts } from "./lib/names.js";
 import { buildAdjacency, degreesFrom } from "./lib/graph.js";
 import { MAX_POINTS, CHOICE_CAP } from "./lib/scoring.js";
 
@@ -110,16 +111,26 @@ export async function degreesForPlayer(env, playerId) {
   return degreesFrom(buildAdjacency(await graphEdges(env)), playerId);
 }
 
-function revealPayload(p, r, result) {
-  const hiddenIdx = r.hiddenIndex;
+const DAILY_START = Date.UTC(2026, 11, 2); // Daily #1 = Dec 2, 2026
+function detroitDay(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Detroit", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+function dailyNumber(day) { const [y, m, d] = day.split("-").map(Number); return Math.round((Date.UTC(y, m - 1, d) - DAILY_START) / 86400000) + 1; }
+
+async function statsFor(env, id) {
+  const r = await env.DB.prepare("SELECT plays, solved, stumped, clues_total FROM profile_stats WHERE profile_id = ?").bind(id).first();
+  if (!r || r.plays < 3) return null; // too few plays to say anything
+  return { plays: r.plays, stumpedPct: Math.round((r.stumped / r.plays) * 100), avgClues: r.solved ? Math.round((r.clues_total / r.solved) * 10) / 10 : null };
+}
+
+function revealPayload(p, r, stats) {
   return {
     profile: {
-      id: p.id, source: p.source,
-      name: p.fullName || p.displayName, displayName: p.displayName,
+      id: p.id, source: p.source, name: p.fullName || p.displayName, displayName: p.displayName,
       linkedinUrl: p.linkedinUrl || null, bio: p.bio, tags: p.tags, field: p.field,
-      clues: p.clues.map((c, i) => ({ ...c, highlight: i === hiddenIdx }))
+      clues: p.clues.map(c => ({ ...c }))
     },
-    answer: r.answer, type: r.type, result, niche: { multiplier: r.multiplier, label: r.niche, degree: r.degree }
+    result: r.result, stats, niche: { multiplier: r.multiplier, label: r.niche, degree: r.degree }
   };
 }
 
@@ -135,25 +146,47 @@ async function profileById(env, id) {
   return row ? rowToProfile(row) : null;
 }
 
+async function recordRound(env, r) {
+  const res = r.result;
+  if (!res || res.mode === "skip") return;
+  const p = await env.DB.prepare("SELECT source FROM profiles WHERE id = ?").bind(r.profileId).first();
+  if (!p || p.source === "fixture") return;
+  await env.DB.prepare(`INSERT INTO profile_stats (profile_id, plays, solved, stumped, clues_total) VALUES (?, 1, ?, ?, ?)
+    ON CONFLICT(profile_id) DO UPDATE SET plays = plays + 1, solved = solved + excluded.solved, stumped = stumped + excluded.stumped, clues_total = clues_total + excluded.clues_total`)
+    .bind(r.profileId, res.solved ? 1 : 0, res.solved ? 0 : 1, res.solved ? res.revealed : 0).run();
+}
+
 async function gameView(env, g) {
   const s = g.state;
-  if (s.finished) return { gameId: g.id, finished: true, summary: summary(s) };
+  if (s.finished) return { gameId: g.id, finished: true, summary: await summary(env, g) };
   const r = s.rounds[s.current];
   const p = await profileById(env, r.profileId);
-  if (!p) return { gameId: g.id, error: "This profile was removed. Skip to the next round." };
-  const view = { gameId: g.id, finished: false, loggedIn: s.loggedIn, round: publicRound(r, p, { index: s.current + 1, total: s.rounds.length, score: s.score }) };
-  if (r.done) view.reveal = revealPayload(p, r, r.result);
+  if (!p || p.status === "removed") return { gameId: g.id, finished: false, loggedIn: s.loggedIn, mode: s.mode, round: { index: s.current + 1, total: s.rounds.length, missing: true, score: s.score } };
+  const view = { gameId: g.id, finished: false, loggedIn: s.loggedIn, mode: s.mode, daily: s.daily || null, round: publicRound(r, p, { index: s.current + 1, total: s.rounds.length, score: s.score }) };
+  if (r.done) view.reveal = revealPayload(p, r, await statsFor(env, p.id));
   return view;
 }
 
-function summary(s) {
-  return {
+async function summary(env, g) {
+  const s = g.state;
+  const out = {
     score: s.score,
     max: s.rounds.reduce((t, r) => t + MAX_POINTS * r.multiplier, 0),
-    baseMax: s.rounds.length * MAX_POINTS,
-    loggedIn: s.loggedIn,
-    rounds: s.rounds.map(r => ({ type: r.type, answer: r.answer, points: r.result?.total ?? 0, base: r.result?.base ?? 0, multiplier: r.multiplier, revealed: r.revealed, available: r.available, accuracy: r.result?.accuracy ?? 0, name: r.revealName || null }))
+    loggedIn: s.loggedIn, mode: s.mode,
+    rounds: s.rounds.map(r => ({
+      solved: !!r.result?.solved, points: r.result?.points ?? 0, base: r.result?.base ?? 0, multiplier: r.multiplier,
+      revealed: r.revealed, steps: r.total, wrong: r.wrong, mode: r.result?.mode || null, name: r.revealName || null
+    }))
   };
+  if (s.mode === "daily") {
+    const day = s.daily.day;
+    await env.DB.prepare("INSERT OR IGNORE INTO daily_results (day, game_id, score) VALUES (?, ?, ?)").bind(day, g.id, s.score).run();
+    const t = await env.DB.prepare("SELECT count(*) n, sum(CASE WHEN score < ? THEN 1 ELSE 0 END) below FROM daily_results WHERE day = ?").bind(s.score, day).first();
+    out.daily = { day, number: s.daily.number, players: t.n, beatPct: t.n > 1 ? Math.round(((t.below || 0) / (t.n - 1)) * 100) : null };
+  }
+  if (s.challenge) out.challenge = { code: s.challenge, creatorScore: s.challengeScore };
+  if (s.challengeCode) out.challengeCode = s.challengeCode;
+  return out;
 }
 
 // ---- route handlers ----
@@ -163,24 +196,69 @@ async function getConfig(env) {
   return json({
     turnstileSiteKey: env.TURNSTILE_SITE_KEY || null,
     playableCount: count, roundsPerGame: ROUNDS_PER_GAME, maxPoints: MAX_POINTS, choiceCap: CHOICE_CAP,
-    orgTypes: ORG_TYPES, fields: FIELDS, suggestedTags: SUGGESTED_TAGS, limits: LIMITS
+    orgTypes: ORG_TYPES, fields: FIELDS, suggestedTags: SUGGESTED_TAGS, limits: LIMITS,
+    day: detroitDay(), dailyNumber: dailyNumber(detroitDay())
   });
+}
+
+async function dailyDeck(env, all) {
+  const day = detroitDay();
+  let row = await env.DB.prepare("SELECT ids FROM daily_decks WHERE day = ?").bind(day).first();
+  if (!row) {
+    const rnd = seeded(`linkedinguessr:${day}`);
+    const ids = shuffle(all.map(p => p.id).sort(), rnd).slice(0, ROUNDS_PER_GAME);
+    await env.DB.prepare("INSERT OR IGNORE INTO daily_decks (day, ids) VALUES (?, ?)").bind(day, JSON.stringify(ids)).run();
+    row = await env.DB.prepare("SELECT ids FROM daily_decks WHERE day = ?").bind(day).first();
+  }
+  return { day, ids: JSON.parse(row.ids) };
 }
 
 async function startGame(request, env) {
   if (!(await rateLimit(env, `game:${await clientKey(request, env)}`, 120, 3600))) return err(429, "Too many games this hour. Try again later.");
+  let body = {};
+  try { body = await readJson(request, 2000); } catch { body = {}; }
   const player = await currentPlayer(request, env);
-  const all = (await activeProfiles(env)).filter(p => !player || p.id !== player.id);
+  const everyone = await activeProfiles(env);
+  const all = everyone.filter(p => !player || p.id !== player.id);
   if (!all.length) return json({ empty: true, message: "No profiles yet. Be the first to add yours." }, 200);
-  const picks = shuffle(all).slice(0, ROUNDS_PER_GAME);
+
+  const state = { rounds: [], current: 0, score: 0, finished: false, loggedIn: !!player, mode: "solo" };
+  let picks;
+  if (body.mode === "daily") {
+    const deck = await dailyDeck(env, everyone);
+    const byId = new Map(all.map(p => [p.id, p]));
+    picks = deck.ids.map(id => byId.get(id)).filter(Boolean);
+    state.mode = "daily"; state.daily = { day: deck.day, number: dailyNumber(deck.day) };
+  } else if (body.challenge) {
+    const ch = await env.DB.prepare("SELECT * FROM challenges WHERE code = ?").bind(String(body.challenge).slice(0, 20)).first();
+    if (!ch) return err(404, "That challenge link has expired.");
+    const byId = new Map(all.map(p => [p.id, p]));
+    picks = JSON.parse(ch.ids).map(id => byId.get(id)).filter(Boolean);
+    if (!picks.length) return err(410, "Nobody from that challenge is in the game anymore.");
+    state.mode = "challenge"; state.challenge = ch.code; state.challengeScore = ch.creator_score;
+  } else {
+    picks = shuffle(all).slice(0, ROUNDS_PER_GAME);
+  }
+  if (!picks.length) return json({ empty: true, message: "No profiles yet. Be the first to add yours." }, 200);
+
   const degrees = player ? await degreesForPlayer(env, player.id) : new Map();
-  const pool = all.flatMap(p => p.clues.map(c => ({ title: c.title, field: p.field })));
-  const rounds = picks.map(p => makeRound(p, { pool, degree: player ? degrees.get(p.id) ?? null : null, loggedIn: !!player }));
+  state.rounds = picks.map(p => makeRound(p, { pool: all, degree: player ? degrees.get(p.id) ?? null : null, loggedIn: !!player }));
   const id = randomToken(16);
-  const state = { rounds, current: 0, score: 0, finished: false, loggedIn: !!player };
   await env.DB.prepare("INSERT INTO games (id, player_id, state) VALUES (?, ?, ?)").bind(id, player?.id || null, JSON.stringify(state)).run();
-  if (Math.random() < 0.05) await env.DB.prepare("DELETE FROM games WHERE created_at < datetime('now', '-3 days')").run();
+  if (Math.random() < 0.05) await env.DB.batch([
+    env.DB.prepare("DELETE FROM games WHERE created_at < datetime('now', '-3 days')"),
+    env.DB.prepare("DELETE FROM challenges WHERE created_at < datetime('now', '-30 days')"),
+    env.DB.prepare("DELETE FROM rate_limits WHERE reset_at < strftime('%s','now')")
+  ]);
   return json(await gameView(env, { id, state }), 201);
+}
+
+async function finishRound(env, g, r) {
+  const s = g.state;
+  const p = await profileById(env, r.profileId);
+  r.revealName = p ? p.fullName || p.displayName : null;
+  s.score += r.result.points;
+  await recordRound(env, r);
 }
 
 async function gameAction(request, env, id, action) {
@@ -192,7 +270,7 @@ async function gameAction(request, env, id, action) {
   const r = s.rounds[s.current];
   if (action === "clue") {
     if (r.done) return err(409, "Round is over");
-    if (r.revealed < r.available) r.revealed += 1;
+    if (r.revealed < r.total) r.revealed += 1;
     await saveGame(env, g);
     return json(await gameView(env, g));
   }
@@ -200,25 +278,69 @@ async function gameAction(request, env, id, action) {
     if (r.done) return err(409, "Already guessed");
     const body = await readJson(request, 2000);
     const mode = body.mode === "choice" ? "choice" : "typed";
-    if (mode === "typed" && !String(body.text || "").trim()) return err(400, "Type a guess");
-    const result = grade(r, { mode, optionId: body.optionId, text: body.text });
-    r.done = true; r.result = result;
-    s.score += result.total;
+    const text = String(body.text || "").trim().slice(0, 60);
+    if (mode === "typed" && !text) return err(400, "Type a name");
     const p = await profileById(env, r.profileId);
-    r.revealName = p ? p.fullName || p.displayName : null;
+    if (!p || p.status === "removed") return err(409, "This profile was removed. Skip to the next round.");
+    const res = applyGuess(r, p, { mode, optionId: body.optionId, text }, firstNameCounts(await activeProfiles(env)));
+    if (res.status === "invalid") return err(400, "Pick one of the choices");
+    if (res.status === "need-initial") return json({ ...(await gameView(env, g)), feedback: { status: "need-initial", message: "A few people share that first name. Add a last initial, like “Maya R.”" } });
+    if (r.done) await finishRound(env, g, r);
+    await saveGame(env, g);
+    return json({ ...(await gameView(env, g)), feedback: { status: res.status, unlocked: !!res.unlocked } });
+  }
+  if (action === "giveup") {
+    if (r.done) return err(409, "Round is over");
+    r.done = true; r.result = { solved: false, mode: "giveup", revealed: r.revealed, steps: r.total, wrong: r.wrong, base: 0, points: 0 };
+    await finishRound(env, g, r);
     await saveGame(env, g);
     return json(await gameView(env, g));
   }
   if (action === "next") {
-    if (!r.done) {
-      // skipped (e.g. profile removed mid-game): zero points
-      r.done = true; r.result = { guess: null, mode: "skip", accuracy: 0, similarity: 0, base: 0, total: 0 };
-    }
+    if (!r.done) { r.done = true; r.result = { solved: false, mode: "skip", revealed: r.revealed, steps: r.total, wrong: r.wrong, base: 0, points: 0 }; }
     if (s.current + 1 >= s.rounds.length) s.finished = true; else s.current += 1;
     await saveGame(env, g);
     return json(await gameView(env, g));
   }
   return err(404, "Unknown action");
+}
+
+async function names(request, env, url) {
+  if (!(await rateLimit(env, `names:${await clientKey(request, env)}`, 1500, 3600))) return err(429, "Slow down a little.");
+  const q = (url.searchParams.get("q") || "").slice(0, 40);
+  if (!/^[\p{L}\s.'’-]{1,40}$/u.test(q)) return json({ names: [] });
+  return json({ names: suggest(q, await activeProfiles(env)) });
+}
+
+async function stumpers(env) {
+  const { results } = await env.DB.prepare(`SELECT s.profile_id id, s.plays, s.solved, s.stumped, s.clues_total, p.display_name FROM profile_stats s JOIN profiles p ON p.id = s.profile_id
+    WHERE p.status = 'active' AND p.source IN ('seed','signup') AND s.plays >= 3 ORDER BY (s.stumped * 1.0 / s.plays) DESC, s.plays DESC LIMIT 5`).all();
+  return json({ hardest: results.map(r => ({ name: r.display_name, plays: r.plays, stumpedPct: Math.round((r.stumped / r.plays) * 100), avgClues: r.solved ? Math.round((r.clues_total / r.solved) * 10) / 10 : null })) });
+}
+
+async function createChallenge(request, env) {
+  if (!(await rateLimit(env, `challenge:${await clientKey(request, env)}`, 30, 3600))) return err(429, "Too many challenges. Try again later.");
+  const body = await readJson(request, 1000);
+  const g = await loadGame(env, String(body.gameId || ""));
+  if (!g || !g.state.finished) return err(400, "Finish a game first");
+  if (g.state.challengeCode) return json({ code: g.state.challengeCode });
+  const code = randomToken(6);
+  await env.DB.prepare("INSERT INTO challenges (code, ids, creator_score) VALUES (?, ?, ?)").bind(code, JSON.stringify(g.state.rounds.map(r => r.profileId)), g.state.score).run();
+  g.state.challengeCode = code;
+  await saveGame(env, g);
+  return json({ code }, 201);
+}
+
+async function getChallenge(env, code) {
+  const ch = await env.DB.prepare("SELECT creator_score, ids FROM challenges WHERE code = ?").bind(code.slice(0, 20)).first();
+  if (!ch) return err(404, "That challenge link has expired.");
+  return json({ creatorScore: ch.creator_score, rounds: JSON.parse(ch.ids).length });
+}
+
+async function getDaily(env) {
+  const day = detroitDay();
+  const t = await env.DB.prepare("SELECT count(*) n FROM daily_results WHERE day = ?").bind(day).first();
+  return json({ day, number: dailyNumber(day), players: t.n });
 }
 
 async function signup(request, env) {
@@ -268,6 +390,7 @@ async function me(request, env) {
   if (request.method === "DELETE") {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM profiles WHERE id = ?").bind(player.id),
+      env.DB.prepare("DELETE FROM profile_stats WHERE profile_id = ?").bind(player.id),
       env.DB.prepare("UPDATE games SET player_id = NULL WHERE player_id = ?").bind(player.id)
     ]);
     return json({ ok: true, deleted: player.id });
@@ -296,7 +419,13 @@ export async function handleApi(request, env, url) {
   const m = request.method;
   if (path === "/api/config" && m === "GET") return getConfig(env);
   if (path === "/api/games" && m === "POST") return startGame(request, env);
-  let mm = path.match(/^\/api\/games\/([A-Za-z0-9_-]+)(?:\/(clue|guess|next))?$/);
+  if (path === "/api/names" && m === "GET") return names(request, env, url);
+  if (path === "/api/stumpers" && m === "GET") return stumpers(env);
+  if (path === "/api/daily" && m === "GET") return getDaily(env);
+  if (path === "/api/challenges" && m === "POST") return createChallenge(request, env);
+  const cm = path.match(/^\/api\/challenges\/([A-Za-z0-9_-]{4,20})$/);
+  if (cm && m === "GET") return getChallenge(env, cm[1]);
+  let mm = path.match(/^\/api\/games\/([A-Za-z0-9_-]+)(?:\/(clue|guess|giveup|next))?$/);
   if (mm) {
     const action = mm[2] || "view";
     if ((action === "view") !== (m === "GET")) return err(405, "Method not allowed");

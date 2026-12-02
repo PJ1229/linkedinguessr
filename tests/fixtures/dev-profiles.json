@@ -2,7 +2,7 @@
  {
   "id": "dev-001",
   "devFixture": true,
-  "displayName": "Fixture A.",
+  "displayName": "Devon A.",
   "clues": [
    {
     "order": 1,
@@ -36,12 +36,13 @@
   ],
   "field": "Engineering & Tech",
   "seniority": "mid",
-  "pivot": true
+  "pivot": true,
+  "fullName": "Devon Aster"
  },
  {
   "id": "dev-002",
   "devFixture": true,
-  "displayName": "Fixture B.",
+  "displayName": "Priya B.",
   "clues": [
    {
     "order": 1,
@@ -69,12 +70,13 @@
   ],
   "field": "Engineering & Tech",
   "seniority": "early",
-  "pivot": false
+  "pivot": false,
+  "fullName": "Priya Brandt"
  },
  {
   "id": "dev-003",
   "devFixture": true,
-  "displayName": "Fixture C.",
+  "displayName": "Mitch C.",
   "clues": [
    {
     "order": 1,
@@ -108,12 +110,13 @@
   ],
   "field": "Creative & Film",
   "seniority": "mid",
-  "pivot": false
+  "pivot": false,
+  "fullName": "Mitchell Cole"
  },
  {
   "id": "dev-004",
   "devFixture": true,
-  "displayName": "Fixture D.",
+  "displayName": "Sam D.",
   "clues": [
    {
     "order": 1,
@@ -141,12 +144,13 @@
   ],
   "field": "Education",
   "seniority": "mid",
-  "pivot": true
+  "pivot": true,
+  "fullName": "Samantha Dunn"
  },
  {
   "id": "dev-005",
   "devFixture": true,
-  "displayName": "Fixture E.",
+  "displayName": "Elena E.",
   "clues": [
    {
     "order": 1,
@@ -180,12 +184,13 @@
   ],
   "field": "Healthcare & Science",
   "seniority": "mid",
-  "pivot": false
+  "pivot": false,
+  "fullName": "Elena Estrada"
  },
  {
   "id": "dev-006",
   "devFixture": true,
-  "displayName": "Fixture F.",
+  "displayName": "Jordan F.",
   "clues": [
    {
     "order": 1,
@@ -219,12 +224,13 @@
   ],
   "field": "Food & Hospitality",
   "seniority": "late",
-  "pivot": true
+  "pivot": true,
+  "fullName": "Jordan Fox"
  },
  {
   "id": "dev-007",
   "devFixture": true,
-  "displayName": "Fixture G.",
+  "displayName": "Kai G.",
   "clues": [
    {
     "order": 1,
@@ -252,12 +258,13 @@
   ],
   "field": "Student",
   "seniority": "student",
-  "pivot": false
+  "pivot": false,
+  "fullName": "Kai Grant"
  },
  {
   "id": "dev-008",
   "devFixture": true,
-  "displayName": "Fixture H.",
+  "displayName": "Nora H.",
   "clues": [
    {
     "order": 1,
@@ -297,6 +304,7 @@
   ],
   "field": "Law & Public Service",
   "seniority": "late",
-  "pivot": false
+  "pivot": false,
+  "fullName": "Eleanor Hale"
  }
 ]

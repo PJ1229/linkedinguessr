@@ -12,7 +12,7 @@ class Stmt {
 
 export function makeD1() {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+  db.exec(["0001_init", "0002_names"].map(f => readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), "utf8")).join("\n"));
   return {
     raw: db,
     prepare: sql => new Stmt(db, sql),
