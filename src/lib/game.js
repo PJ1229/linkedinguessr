@@ -86,13 +86,15 @@ export function iconicOrgs(p) {
   const fame = p.clues.map((c, i) => ({ i, f: (FOUNDER.test(c.title) ? 2 : 0) + (/founder/i.test(c.title) && /\b(ceo|chief executive)\b/i.test(c.title) ? 1 : /\bceo\b|chief executive/i.test(c.title) ? 0.5 : 0) + (ICONIC_ROLE.test(c.title) ? 2.5 : 0) + (n - 1 - i === 0 ? 1.5 : n - 1 - i === 1 ? 0.75 : 0) + Math.min(Number(c.years) || 0, 12) / 12 + (c.desc ? 0.2 : 0) + (c.org ? 0.1 : 0) }));
   return { fame, top: [...fame].sort((a, b) => b.f - a.f || b.i - a.i) };
 }
-export function rankCluesFamous(p) {
+export function rankCluesFamous(p, { bucketSchool = null, bucketOrgs = null } = {}) {
   const n = p.clues.length, { fame, top } = iconicOrgs(p);
   const mentions = (c, cores) => cores.some(o => o && (orgCore(c.org) === o || key(c.title).includes(o) || key(c.org).includes(o)));
   let cores = [...new Set(top.slice(0, n >= 4 ? 2 : 1).map(x => orgCore(p.clues[x.i].org)).filter(Boolean))];
   let iconic = p.clues.map((c, i) => i).filter(i => mentions(p.clues[i], cores) || top[0].i === i);
   if (iconic.length === n) { cores = [orgCore(p.clues[top[0].i].org)].filter(Boolean); iconic = p.clues.map((c, i) => i).filter(i => mentions(p.clues[i], cores) || top[0].i === i); }
-  const rest = p.clues.map((c, i) => i).filter(i => !iconic.includes(i)).sort((a, b) => fame[a].f - fame[b].f || a - b);
+  // What the whole bucket shares (the UMich school in a UMich daily, a club's own org) never leads: it goes after the other non-iconic clues.
+  const sharedC = c => (bucketSchool && c.org && schoolKey(c.org) === bucketSchool) || (bucketOrgs && c.org && [...bucketOrgs].some(b => key(c.org) === b || key(c.org).split(" ").includes(b) || (b.length > 5 && key(c.org).includes(b))));
+  const rest = p.clues.map((c, i) => i).filter(i => !iconic.includes(i)).sort((a, b) => (sharedC(p.clues[a]) ? 1 : 0) - (sharedC(p.clues[b]) ? 1 : 0) || fame[a].f - fame[b].f || a - b);
   const last = iconic.sort((a, b) => fame[a].f - fame[b].f || a - b);
   return [...rest, ...last];
 }
@@ -111,7 +113,7 @@ export function buildSteps(p, order = null) {
 export function makeRound(p, { pool = [], rnd = Math.random, degree = null, loggedIn = false, multiplier: fixedMultiplier = null, niche: fixedNiche = null, stats = null, bucketSchool = null, bucketOrgs = null, daily = false } = {}) {
   // Order is frozen with the round so clues never shuffle mid-game. Dailies: well-known picks open mid-specific, niche picks open sharp and with two clues.
   const mult = fixedMultiplier ?? nicheMultiplier(degree, loggedIn);
-  const order = famousProfile(p) ? rankCluesFamous(p) : rankClues(p, { stats, bucketSchool, bucketOrgs });
+  const order = famousProfile(p) ? rankCluesFamous(p, { bucketSchool, bucketOrgs }) : rankClues(p, { stats, bucketSchool, bucketOrgs });
   const total = buildSteps(p, order).length;
   const start = daily && mult >= 1.5 && p.clues.length >= 3 ? 2 : 1;
   const decoys = shuffle(pool.filter(o => o.id !== p.id && o.displayName !== p.displayName), rnd).slice(0, 3);
