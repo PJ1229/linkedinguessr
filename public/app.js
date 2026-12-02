@@ -143,6 +143,9 @@ function renderGame() {
   if (view.reveal) return renderReveal();
   const r = view.round;
   choice = null;
+  document.body.classList.remove("kb");
+  const last = r.steps[r.steps.length - 1] || {};
+  const kbText = last.kind === "clue" ? `${last.title || ""}${last.org ? " · " + last.org : ""}` : Array.isArray(last.value) ? last.value.join(", ") : String(last.value || "");
   const locked = r.available - r.revealed;
   const cards = r.steps.map((s, i) => stepCard(s, i)).join("") +
     Array.from({ length: locked }, (_, i) => `<div class="clue locked" data-n="${r.revealed + i + 1}"><h3>Locked clue</h3><p>Unlock it for fewer points</p></div>`).join("") +
@@ -155,6 +158,7 @@ function renderGame() {
     </main>
     <button class="cluebtn" id="clue" ${locked ? "" : "disabled"}>＋ Next clue <small>${locked ? `−${fmt(drop)} pts` : "none left"}</small></button>
     <form class="guess open" id="guess" autocomplete="off">
+      <div class="kbclue" aria-hidden="true"><b>Clue ${r.revealed}</b> ${esc(kbText)}</div>
       <button type="button" class="grab" id="grab" aria-expanded="true">Make your guess</button>
       <div class="sugg" id="sugg" role="listbox" hidden></div>
       <div class="typed"><input id="typed" name="typed" maxlength="60" placeholder="Type a name…" aria-label="Type their name" autocapitalize="words" spellcheck="false" enterkeyhint="go"><button class="guessbtn" id="go" disabled>Guess</button></div>
@@ -166,6 +170,12 @@ function renderGame() {
   const form = document.getElementById("guess"), go = document.getElementById("go"), typed = document.getElementById("typed"), sugg = document.getElementById("sugg");
   const opts = document.getElementById("opts");
   const sync = () => { go.disabled = !typed.value.trim(); };
+  // Phone keyboard open: shrink the guess sheet to the input + a one-line reminder of the current clue so the clue stays readable.
+  const vv = window.visualViewport;
+  if (window.__kbSync && vv) vv.removeEventListener("resize", window.__kbSync);
+  const kbSync = () => document.body.classList.toggle("kb", !!vv && vv.height < 600 && document.activeElement === typed);
+  window.__kbSync = kbSync; vv?.addEventListener("resize", kbSync);
+  typed.addEventListener("focus", () => setTimeout(kbSync, 150)); typed.addEventListener("blur", () => setTimeout(kbSync, 80));
   let seq = 0, timer = null;
   const hideSugg = () => { sugg.hidden = true; sugg.innerHTML = ""; };
   typed.addEventListener("input", () => {
