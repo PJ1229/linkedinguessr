@@ -1,0 +1,10 @@
+# Used for LOCAL development only (npx wrangler pages dev / d1 execute --local).
+# Production is deployed by direct upload (scripts/deploy.sh); bindings live on the Pages project.
+name = "linkedinguessr"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "linkedinguessr"
+database_id = "12a333bf-0f4d-4a65-a28f-ceef4623e0b9"

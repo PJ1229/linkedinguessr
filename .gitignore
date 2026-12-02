@@ -13,3 +13,11 @@ supabase/.branches
 supabase/volumes
 *.tsbuildinfo
 .DS_Store
+dist
+.wrangler
+.cf-stage
+.cf-venv
+data/
+connections*.json
+*.jwt
+*.jwt.txt
