@@ -10,6 +10,47 @@ const LOC = /(, United States|Area$|· On-site|· Hybrid|· Remote|^Remote$|^Hyb
 const SKILLS = /(^Skills:|\+\d+ skills?$|^Show (more|less|all)|^…see more|^Skills \(\d+\))/i;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/, PHONE = /\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b/;
 
+
+// ---- other languages and page furniture -------------------------------------------------------
+// LinkedIn writes the PDF in the member's language. Everything is normalised to the English forms the parsers expect
+// (month names, "present", duration units, section headings) before parsing; unknown languages simply fall through unchanged.
+const MONTH_WORDS = {
+  jan: ["enero", "janvier", "januar", "janeiro", "gennaio", "januari", "janv", "ene", "jän"], feb: ["febrero", "février", "fevrier", "februar", "fevereiro", "febbraio", "februari", "févr", "fevr", "fev"],
+  mar: ["marzo", "mars", "märz", "marz", "março", "marco", "maart", "mär"], apr: ["abril", "avril", "aprile", "avr", "abr"], may: ["mayo", "mai", "maio", "maggio", "mei", "mag"],
+  jun: ["junio", "juin", "juni", "junho", "giugno"], jul: ["julio", "juillet", "juli", "julho", "luglio"], aug: ["agosto", "août", "aout", "ago"],
+  sep: ["septiembre", "setiembre", "septembre", "setembro", "settembre", "sept", "set"], oct: ["octubre", "octobre", "oktober", "outubro", "ottobre", "okt", "out", "ott"],
+  nov: ["noviembre", "novembre", "novembro", "nov"], dec: ["diciembre", "décembre", "decembre", "dezember", "dezembro", "dicembre", "déc", "dez", "dic", "dic"]
+};
+const MONTH_MAP = new Map(Object.entries(MONTH_WORDS).flatMap(([en, xs]) => xs.map(x => [x, en[0].toUpperCase() + en.slice(1)])));
+const MONTH_RE = new RegExp(`\\b(${[...MONTH_MAP.keys()].sort((a, b) => b.length - a.length).join("|")})\\.?(?= (?:de |del |of )?\\d{4})`, "gi");
+const PRESENT_RE = /\b(actualidad|actualmente|presente|présent|present|aujourd'hui|actuel|heute|heute|gegenwart|oggi|attuale|heden|nu|atualmente|atualidade)\b/i;
+const UNITS = [[/\b(años?|anos?|ans?|jahre?n?|anni|anno|jaar|jaren)\b/gi, "years"], [/\b(meses|mes|mois|monate?n?|mesi|mese|maanden|maand)\b/gi, "months"]];
+const SECTION_NAMES = {
+  Experience: /^(experience|expérience|experiencia|experiência|berufserfahrung|erfahrung|esperienza|ervaring|工作经历|工作經歷|经历|経歴|職歴|경력)$/i,
+  Education: /^(education|formation|formación|educación|educacion|ausbildung|bildung|istruzione|formazione|educação|educacao|formação académica|formação|opleiding|教育经历|教育背景|教育|学歴|학력)$/i,
+  Other: /^(top skills|skills|languages|idiomas|langues|sprachen|lingue|talen|certifications|licenses & certifications|honors-awards|honors & awards|publications|projects|volunteer experience|courses|patents|organizations|test scores|recommendations|contact|summary|resumen|résumé|zusammenfassung|riepilogo|principais competências|compétences principales|principales aptitudes|wichtigste kenntnisse|competenze principali|belangrijkste vaardigheden)$/i
+};
+export function sectionOf(line) {
+  const t = String(line || "").trim().replace(/[:：]$/, "");
+  for (const [k, re] of Object.entries(SECTION_NAMES)) if (re.test(t)) return k;
+  return null;
+}
+const PAGE_FOOTER = /^(page|seite|página|pagina|pág\.?|p\.)\s*\d+\s*(of|de|di|von|sur|van|\/)\s*\d+$|^\d+\s*\/\s*\d+$|^第\s*\d+\s*页/i;
+export function normalizeLine(raw) {
+  let l = String(raw || "").replace(/[\u00a0\u2009\u202f]/g, " ").replace(/[‒–—―]/g, "–").replace(/\s+/g, " ").trim();
+  // CJK dates: 2020年1月 / 2020년 1월
+  l = l.replace(/(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]/g, (_, y, m) => `${MONTHS[Math.min(12, Math.max(1, +m)) - 1][0].toUpperCase()}${MONTHS[Math.min(12, Math.max(1, +m)) - 1].slice(1)} ${y}`);
+  l = l.replace(/(\d{4})\s*[年년]/g, "$1").replace(/(?:現在|现在|至今|현재)/g, "Present");
+  l = l.replace(MONTH_RE, (_, w) => MONTH_MAP.get(w.toLowerCase().replace(/\.$/, "")) || w).replace(/\b(?:de|del|of) (?=\d{4})/gi, "");
+  if (/\d{4}/.test(l) && / [-–] /.test(l)) {
+    l = l.replace(PRESENT_RE, "Present");
+    l = l.replace(/\((.*)\)\s*$/, (m, inner) => `(${UNITS.reduce((a, [re, to]) => a.replace(re, to), inner)})`);
+  } else if (/^\d+\s+\S+(?:\s+\d+\s+\S+)?$/.test(l)) l = UNITS.reduce((a, [re, to]) => a.replace(re, to), l);
+  const sec = sectionOf(l);
+  return sec === "Experience" || sec === "Education" ? sec : l;
+}
+const isFooter = l => PAGE_FOOTER.test(l);
+
 const isDate = l => !!l && DATE.test(l) && (/ [-–] /.test(l) || / · /.test(l) || new RegExp(`^(?:${M} )?\\d{4}$`).test(l)) && /\d{4}/.test(l);
 const ym = s => { if (!s) return null; const m = s.match(new RegExp(`^(?:(${M}) )?(\\d{4})$`)); return m ? { y: +m[2], m: m[1] ? MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) : null } : null; };
 const key = d => d ? d.y * 12 + (d.m ?? 0) : 0;
@@ -45,11 +86,13 @@ function entryStart(L, j) {
 
 // Paste: the Experience (and optionally Education) section copied from the LinkedIn website.
 export function parsePaste(text, now = new Date()) {
-  const all = String(text || "").replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean);
-  const ei = all.findIndex(l => /^Education$/i.test(l));
-  const xi = all.findIndex(l => /^Experience$/i.test(l));
-  const expL = (ei > xi && ei >= 0 ? all.slice(0, ei) : all).filter(l => !/^Experience$/i.test(l));
-  const eduL = ei >= 0 ? all.slice(ei + 1) : [];
+  const all = String(text || "").replace(/\r/g, "").split("\n").map(normalizeLine).filter(l => l && !isFooter(l));
+  const xi = all.findIndex(l => l === "Experience");
+  // sections: Experience runs to the next heading (Education, Top Skills, Languages, ...); Education likewise
+  const endOf = from => { const k = all.findIndex((l, i) => i > from && sectionOf(l)); return k < 0 ? all.length : k; };
+  const ei = all.findIndex((l, i) => l === "Education" && i !== xi);
+  const expL = xi >= 0 ? all.slice(xi + 1, endOf(xi)) : (ei >= 0 ? all.slice(0, ei) : all).filter(l => !sectionOf(l));
+  const eduL = ei >= 0 ? all.slice(ei + 1, endOf(ei)) : [];
   const rows = [];
   let group = null;
   expL.forEach((l, i) => {
@@ -89,25 +132,39 @@ export function parsePaste(text, now = new Date()) {
   return finish(rows);
 }
 
-// PDF: lines of the main column of LinkedIn's "Save to PDF" file (layout: Experience / Company / Title / dates (duration) / location / description).
+// PDF: lines of the main column of LinkedIn's "Save to PDF" file.
+// Layout: Experience / Company / Title / dates (duration) / location / description. A company with several roles prints
+// "Company / total duration / Title / dates / ... / Title / dates / ..." (no company line between its roles).
 export function parsePdfLines(lines, now = new Date()) {
-  const L = lines.map(l => String(l).replace(/\s+/g, " ").trim()).filter(Boolean);
-  const xi = L.findIndex(l => /^Experience$/i.test(l)), ei = L.findIndex((l, i) => i > xi && /^Education$/i.test(l));
-  const exp = xi >= 0 ? L.slice(xi + 1, ei > xi ? ei : undefined) : [];
-  const edu = ei >= 0 ? L.slice(ei + 1) : [];
+  const L = lines.map(normalizeLine).filter(l => l && !isFooter(l));
+  const xi = L.findIndex(l => l === "Experience");
+  const endOf = from => { const k = L.findIndex((l, i) => i > from && sectionOf(l)); return k < 0 ? L.length : k; };
+  const ei = L.findIndex((l, i) => l === "Education" && i !== xi);
+  const exp = xi >= 0 ? L.slice(xi + 1, endOf(xi)) : [];
+  const edu = ei >= 0 ? L.slice(ei + 1, endOf(ei)) : [];
   const D = new RegExp(`^((?:${M} )?\\d{4}) [-–] ((?:${M} )?\\d{4}|Present)(?: \\((.+)\\))?$`);
-  const rows = []; const starts = [];
-  exp.forEach((l, i) => { if (D.test(l)) starts.push(i); });
-  starts.forEach((i, k) => {
-    const m = exp[i].match(D);
-    const title = exp[i - 1] || "";
-    let org = exp[i - 2] || "";
-    if (DUR.test(org) || /^\d+ (?:years?|months?)/.test(org)) org = exp[i - 3] || ""; // role inside a company group
-    let end = k + 1 < starts.length ? starts[k + 1] - 2 : exp.length; // next entry's company + title lines
-    if (k + 1 < starts.length && (DUR.test(exp[starts[k + 1] - 2]) || /^\d+ (?:years?|months?)/.test(exp[starts[k + 1] - 2]))) end = starts[k + 1] - 3;
-    let desc = exp.slice(i + 1, Math.max(i + 1, end));
-    if (desc.length && (/,/.test(desc[0]) && desc[0].length < 70 || /^(Remote|Hybrid|On-site)/.test(desc[0]))) desc = desc.slice(1); // location line
-    rows.push({ title, org, years: yearsBetween(m[1], m[2], now), desc: desc.join(" ").replace(/\s{2,}/g, " "), sort: key(ym(m[1])) });
+  const isDur = x => DUR.test(x || "") || /^\d+ (?:years?|months?)/.test(x || "");
+  const sentence = x => !!x && (x.length >= 70 || /[.!?;:)]$/.test(x) || /^[•·\-*]/.test(x));
+  const starts = []; exp.forEach((l, i) => { if (D.test(l)) starts.push(i); });
+  // For each dated line work out which lines above it are its title / company: head = number of lines (title, company, optional total) it owns.
+  let group = null;
+  const metas = starts.map((i, k) => {
+    const prev = k ? starts[k - 1] : -1;
+    const title = exp[i - 1] || "", p2 = exp[i - 2] || "";
+    if (isDur(p2) && i - 3 > prev) { group = exp[i - 3] || ""; return { i, title, org: group, head: 3 }; } // first role of a company group
+    const companyish = /\b(inc|llc|ltd|corp|co|gmbh|plc)\.?$/i.test(p2);
+    const cont = group && prev >= 0 && (i - 2 === prev || sentence(p2) || LOC.test(p2) || (i - 2 === prev + 1 && /,/.test(p2) && !companyish)); // p2 is the previous role's location/description, so no company line here
+    if (cont) return { i, title, org: group, head: 1 }; // a further role in the same company
+    group = null;
+    return { i, title, org: p2, head: 2 };
+  });
+  const rows = metas.map((m, k) => {
+    const d0 = exp[m.i].match(D);
+    const stop = k + 1 < metas.length ? metas[k + 1].i - metas[k + 1].head : exp.length;
+    let desc = exp.slice(m.i + 1, Math.max(m.i + 1, stop));
+    if (desc.length && (/,/.test(desc[0]) && desc[0].length < 70 && !/[.!?]$/.test(desc[0]) || /^(Remote|Hybrid|On-site)/.test(desc[0]) || LOC.test(desc[0]) && desc[0].length < 90)) desc = desc.slice(1); // location line
+    desc = desc.filter(x => !SKILLS.test(x));
+    return { title: m.title, org: m.org, years: yearsBetween(d0[1], d0[2], now), desc: desc.join(" ").replace(/\s{2,}/g, " "), sort: key(ym(d0[1])) };
   });
   for (let i = 0; i + 1 < edu.length; i++) {
     const m = edu[i + 1].match(/^(.*?)\s*·\s*\((\d{4})\s*[-–]\s*(\d{4}|Present)\)$/) || edu[i + 1].match(/^(.*?)\s*\((\d{4})\s*[-–]\s*(\d{4}|Present)\)$/);
@@ -129,13 +186,18 @@ export async function pdfToLines(file, lib = null) {
     const tc = await (await doc.getPage(p)).getTextContent();
     pages.push(tc.items.filter(it => it.str && it.str.trim()).map(it => ({ s: it.str, x: it.transform[4], y: Math.round(it.transform[5]) })));
   }
-  const exp = pages.flat().find(it => /^Experience$/.test(it.s.trim()));
-  const mainX = exp ? exp.x - 4 : 0; // drop the sidebar (contact, skills, languages)
+  // The sidebar (contact, Top Skills, Languages, certifications) sits left of the main column. Find the main column's left edge from the
+  // Experience heading (any language); pages without that heading reuse it, and if nothing sits right of it, the page is taken whole.
+  const heading = pages.flat().find(it => sectionOf(it.s.trim()) === "Experience");
+  const globalX = heading ? heading.x - 4 : 0;
   const lines = [];
   for (const items of pages) {
+    const own = items.find(it => sectionOf(it.s.trim()) === "Experience");
+    let mainX = own ? own.x - 4 : globalX;
+    if (!items.some(it => it.x >= mainX)) mainX = 0;
     const rows = new Map();
     for (const it of items) if (it.x >= mainX) { const k = [...rows.keys()].find(y => Math.abs(y - it.y) <= 2) ?? it.y; rows.set(k, [...(rows.get(k) || []), it]); }
     for (const y of [...rows.keys()].sort((a, b) => b - a)) lines.push(rows.get(y).sort((a, b) => a.x - b.x).map(i => i.s).join(" ").replace(/\s{2,}/g, " ").trim());
   }
-  return lines;
+  return lines.filter(l => !isFooter(l));
 }
