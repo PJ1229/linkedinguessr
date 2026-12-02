@@ -200,6 +200,12 @@ async function summary(env, g) {
     await env.DB.prepare("INSERT OR IGNORE INTO daily_results (day, game_id, score) VALUES (?, ?, ?)").bind(scope, g.id, s.score).run();
     const t = await env.DB.prepare("SELECT count(*) n, sum(CASE WHEN score < ? THEN 1 ELSE 0 END) below FROM daily_results WHERE day = ?").bind(s.score, scope).first();
     out.daily = { day, number: s.daily.number, kind: s.daily.kind || "global", label: s.daily.label || null, school: s.daily.school || null, field: s.daily.field || null, players: t.n, beatPct: t.n > 1 ? Math.round(((t.below || 0) / (t.n - 1)) * 100) : null };
+    // Leaderboard for this bucket today: top 5 plus you. Signed-in players appear as their public "First L." name, everyone else is "Guest"; never anything about who was guessed.
+    const top = (await env.DB.prepare(`SELECT d.game_id, d.score, p.display_name AS name FROM daily_results d JOIN games g ON g.id = d.game_id LEFT JOIN profiles p ON p.id = g.player_id
+      WHERE d.day = ? ORDER BY d.score DESC, d.rowid ASC LIMIT 5`).bind(scope).all()).results || [];
+    const rank = ((await env.DB.prepare("SELECT count(*) n FROM daily_results WHERE day = ? AND score > ?").bind(scope, s.score).first())?.n || 0) + 1;
+    out.daily.rank = rank;
+    out.daily.board = top.map((r, i) => ({ rank: i + 1, name: r.name || "Guest", score: r.score, you: r.game_id === g.id }));
     if ((s.daily.kind || "global") === "global") { const st = await recordDaily(env, g.player_id, day); if (st) out.daily.streak = st; }
   }
   if (s.challenge) out.challenge = { code: s.challenge, creatorScore: s.challengeScore };

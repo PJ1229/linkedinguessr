@@ -184,6 +184,10 @@ test("Local Daily: same-school people first, public figures from that school nex
   for (let i = 0; i < 5; i++) { await api(`/api/games/${g.gameId}/giveup`, { method: "POST" }); g = (await api(`/api/games/${g.gameId}/next`, { method: "POST" })).data; }
   assert.equal(g.finished, true);
   assert.equal(g.summary.daily.school, "university of michigan"); assert.equal(g.summary.daily.field, "creative");
+  // leaderboard: this bucket today, guests are just "Guest", nothing about who was guessed
+  assert.equal(g.summary.daily.rank, 1); assert.equal(g.summary.daily.board.length, 1);
+  assert.deepEqual(Object.keys(g.summary.daily.board[0]).sort(), ["name", "rank", "score", "you"]);
+  assert.equal(g.summary.daily.board[0].name, "Guest"); assert.equal(g.summary.daily.board[0].you, true);
 });
 
 test("stumped stats accrue for real (non-fixture) profiles and show after enough plays", async () => {
