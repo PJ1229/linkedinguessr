@@ -1,5 +1,5 @@
 // LinkedInGuessr client. Plain ES modules, no build step.
-import { fmtYears } from "/importer.js";
+import { fmtYears, clueBadge, yearsFromWhen } from "/importer.js";
 const $app = document.getElementById("app");
 const store = {
   get token() { return localStorage.getItem("lg_token"); },
@@ -271,7 +271,7 @@ function renderGame() {
 
 function clueCard(c, cls = "") {
   const desc = c.desc ? descBlock(c.desc) : "";
-  return `<div class="clue ${cls}" data-n="${c.order}"><span class="yrs">${yrs(c.years)}</span><h3>${esc(c.title)}</h3>${c.org ? `<p class="org"><b>${esc(c.org)}</b></p>` : ""}${c.when ? `<p class="when">${esc(c.when)}</p>` : ""}${desc}</div>`;
+  return `<div class="clue ${cls}" data-n="${c.order}"><span class="yrs${c.when ? " dates" : ""}">${esc(clueBadge(c))}</span><h3>${esc(c.title)}</h3>${c.org ? `<p class="org"><b>${esc(c.org)}</b></p>` : ""}${desc}</div>`;
 }
 
 // Role descriptions, verbatim; long ones are cut at a word boundary with Show more.
@@ -490,11 +490,17 @@ function removalModal(p) {
 }
 
 // ---------------- join / edit ----------------
+// One step row -> clue. The dates are what the player edits; years stays stored, worked out from the dates when they can be read, else the years the row already had.
+function readStep(s) {
+  const when = s.querySelector(".w").value.trim(), kept = Number(s.dataset.years);
+  const years = yearsFromWhen(when) ?? (s.dataset.years !== "" && Number.isFinite(kept) ? kept : 0);
+  return { title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, when: when || undefined, years };
+}
 function stepRow(c = {}, i = 0) {
-  return `<div class="step" data-i="${i}" data-desc="${esc(c.desc || "")}" data-when="${esc(c.when || "")}">
+  return `<div class="step" data-i="${i}" data-desc="${esc(c.desc || "")}" data-years="${esc(c.years ?? "")}">
     <input type="text" class="t" maxlength="80" placeholder="Title, e.g. Line Cook" value="${esc(c.title || "")}" aria-label="Step ${i + 1} title">
     <input type="text" class="og" maxlength="100" placeholder="Organization name, e.g. The Michigan Daily" value="${esc(c.org || "")}" aria-label="Step ${i + 1} organization name">
-    <label class="yw"><input type="number" class="y" inputmode="decimal" min="0" max="50" step="0.5" placeholder="0" value="${c.years ?? ""}" aria-label="Step ${i + 1} years in this role"><span aria-hidden="true">yrs</span></label>
+    <input type="text" class="w" maxlength="40" inputmode="text" autocomplete="off" placeholder="Dates, e.g. Sep 2024 – Present" value="${esc(c.when || "")}" aria-label="Step ${i + 1} dates, like Sep 2024 – Present">
     <button type="button" class="iconbtn rm" aria-label="Remove step ${i + 1}">×</button></div>`;
 }
 
@@ -544,7 +550,7 @@ function wireProfileForm(root) {
 function readProfileForm(root) {
   return {
     displayName: root.querySelector("#dn").value.trim(),
-    clues: [...root.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, when: s.dataset.when || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
+    clues: [...root.querySelectorAll(".step")].map(s => readStep(s)),
     field: root.querySelector("#fieldsel").value, seniority: root.querySelector("#sen").value || null,
     bio: root.querySelector("#bio").value.trim(), tags: [...root.querySelectorAll('.tag[aria-pressed="true"]')].map(b => b.textContent),
     pivot: root.querySelector("#pivot").checked, linkedinUrl: root.querySelector("#li").value.trim() || null,
@@ -776,7 +782,7 @@ function joinFlow({ d, head, welcome, signout, wireOut, invite }) {
   });
   root.querySelector("#submit").onclick = async () => {
     const btn = root.querySelector("#submit"); btn.disabled = true;
-    const body = { clues: [...steps.querySelectorAll(".step")].map(s => ({ title: s.querySelector(".t").value.trim(), org: s.querySelector(".og").value.trim() || undefined, desc: s.dataset.desc || undefined, when: s.dataset.when || undefined, years: s.querySelector(".y").value === "" ? NaN : Number(s.querySelector(".y").value) })),
+    const body = { clues: [...steps.querySelectorAll(".step")].map(s => readStep(s)),
       linkedinUrl: root.querySelector("#li").value.trim() || null, clubs: readClubs(root), consent: root.querySelector("#consent").checked };
     try { await api("/api/auth/join", { method: "POST", body }); account = (await api("/api/auth/me")).account; location.hash = "#/me?joined=1"; accountPage(); }
     catch (err) { showErrors(root, err); btn.disabled = false; }

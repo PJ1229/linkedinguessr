@@ -214,3 +214,25 @@ export async function pdfToLines(file, lib = null) {
 
 // Years in a role or school, for display only (stored values stay numbers): anything under a year, including 0 from a short stint, reads "<1 yr".
 export const fmtYears = y => (y == null || y === "" || Number.isNaN(Number(y)) ? "" : Number(y) < 1 ? "<1 yr" : `${Number(y)} yr${Number(y) === 1 ? "" : "s"}`);
+
+// Years between the two ends of a printed date range ("Sep 2024 – Present", "Jun – Aug 2024", "2021 – 2025"), rounded to the half year the way
+// the importers do. Null when the text has no year to work from, so callers keep whatever years they already had.
+export function yearsFromWhen(when, now = new Date()) {
+  const t = String(when || "").replace(/[‒–—―]/g, "–").replace(/\s+/g, " ").trim();
+  const MON = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+  const parse = x => { const m = String(x || "").trim().match(/^(?:([A-Za-z]{3})[a-z]*\.? )?(\d{4})$/); return m ? { y: +m[2], m: m[1] && MON.includes(m[1].toLowerCase()) ? MON.indexOf(m[1].toLowerCase()) : null } : null; };
+  const [a, b] = t.split(/ ?– ?/);
+  if (!a) return null;
+  let s = parse(a);
+  if (!s) { // "Jun – Aug 2024": the first end borrows the year of the second
+    const mo = a.match(/^([A-Za-z]{3})[a-z]*\.?$/), e2 = parse(b);
+    if (mo && e2 && MON.includes(mo[1].toLowerCase())) s = { y: e2.y, m: MON.indexOf(mo[1].toLowerCase()) }; else return null;
+  }
+  const e = b == null || b === "" ? s : /^present$/i.test(b.trim()) ? { y: now.getUTCFullYear(), m: now.getUTCMonth() } : parse(b);
+  if (!e) return null;
+  const months = (e.y * 12 + (e.m ?? (s.m == null ? 0 : s.m))) - (s.y * 12 + (s.m ?? 0));
+  return Math.max(0, Math.min(50, Math.round(Math.max(0, months) / 6) / 2));
+}
+
+// What a clue card shows in its corner badge: the date range when there is one, else the years (old profiles and pasted rows without dates).
+export const clueBadge = c => (c?.when ? String(c.when) : fmtYears(c?.years));

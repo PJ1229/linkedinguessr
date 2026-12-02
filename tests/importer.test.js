@@ -228,3 +228,26 @@ test("fmtYears: under a year (including 0 from a short stint) reads <1 yr; numbe
   assert.equal(fmtYears(NaN), "");
   assert.equal(fmtYears(""), "");
 });
+
+test("yearsFromWhen: years are derived from the printed date range, null when there is nothing to read", async () => {
+  const { yearsFromWhen } = await import("../public/importer.js");
+  const now = new Date("2026-12-02T12:00:00Z");
+  assert.equal(yearsFromWhen("Sep 2024 – Present", now), 2.5);
+  assert.equal(yearsFromWhen("Jan 2023 – Present", now), 4);
+  assert.equal(yearsFromWhen("2021 – 2025", now), 4);
+  assert.equal(yearsFromWhen("Jun – Aug 2024", now), 0);
+  assert.equal(yearsFromWhen("Jun 2021 – Aug 2021", now), 0);
+  assert.equal(yearsFromWhen("2020", now), 0);
+  assert.equal(yearsFromWhen("Spring", now), null);
+  assert.equal(yearsFromWhen("", now), null);
+  assert.equal(yearsFromWhen(undefined, now), null);
+});
+
+test("clueBadge: dates when the clue has them, otherwise the years (never blank for rows with years)", async () => {
+  const { clueBadge } = await import("../public/importer.js");
+  assert.equal(clueBadge({ when: "Sep 2024 – Present", years: 2.5 }), "Sep 2024 – Present");
+  assert.equal(clueBadge({ years: 4 }), "4 yrs");
+  assert.equal(clueBadge({ years: 0 }), "<1 yr");
+  assert.equal(clueBadge({ when: "", years: 1 }), "1 yr");
+  assert.equal(clueBadge({}), "");
+});
