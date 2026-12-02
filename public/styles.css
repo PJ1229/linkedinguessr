@@ -357,3 +357,15 @@ canvas.share { width: 100%; max-width: 360px; border-radius: 18px; display: bloc
 .hero .clubs a{color:#c9c9d6;text-decoration:underline;text-underline-offset:3px}
 .verdict + .why{color:var(--yellow);font-weight:600;margin:6px 0 0}
 .hero.gate p{max-width:440px}
+
+/* Is this you? + one-button lookup */
+.matchcard{background:#fff;color:#1d1d1f;border:2px solid #ffd21f;border-radius:18px;padding:16px;margin:14px auto;max-width:420px;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.12)}
+.matchcard .lbl{display:block;font-weight:800;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#6e6e73}
+.matchcard .who{margin:8px 0 12px;display:flex;flex-direction:column;gap:2px}
+.matchcard .who strong{font-size:22px}
+.matchcard .who span{font-size:14px;color:#515154}
+.matchcard .linkbtn{color:#6e6e73}
+.lookup{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.lookup input{width:100%;padding:14px;font-size:16px;border:1px solid #c7d3e0;border-radius:12px}
+details.alt{margin:14px 0}
+details.alt>summary{cursor:pointer}
