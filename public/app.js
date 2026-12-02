@@ -34,7 +34,7 @@ function toast(msg) {
   setTimeout(() => t.remove(), 2200);
 }
 
-const inviteLink = code => `${location.origin}/?invite=${code}`;
+const inviteLink = code => `${location.origin}/p?invite=${code}`;
 const loginUrl = () => `/api/auth/linkedin/start${store.invite ? `?invite=${encodeURIComponent(store.invite)}` : ""}`;
 function authChip() {
   if (account) return `<a class="chip signin" href="#/me" aria-label="Your account">${account.picture ? `<img src="${esc(account.picture)}" alt="" referrerpolicy="no-referrer">` : ""}${esc(account.firstName)}</a>`;
@@ -428,7 +428,9 @@ function dailyLink(s) {
   if (d.club) { const q = new URLSearchParams({ beat: String(s.score), d: String(d.number) }); if (account?.inviteCode) q.set("invite", account.inviteCode); return `${location.origin}/c/${d.club}?${q}`; }
   const q = new URLSearchParams(d.kind === "local" && d.school ? { mode: "local", school: d.school, field: d.field || "tech" } : { mode: "daily" });
   q.set("beat", String(s.score)); q.set("d", String(d.number));
-  return `${location.origin}/${account?.inviteCode ? `?invite=${encodeURIComponent(account.inviteCode)}` : ""}#/play?${q}`;
+  // beat/d also ride in the query string (before the #) so link previews can say "Can you beat 15,800?"; the game itself reads the hash.
+  const pre = new URLSearchParams({ beat: String(s.score), d: String(d.number) }); if (account?.inviteCode) pre.set("invite", account.inviteCode);
+  return `${location.origin}/p?${pre}#/play?${q}`;
 }
 
 // After a daily: today's board for this bucket, a countdown to the next daily, and a nudge to play the other daily.
@@ -455,7 +457,7 @@ async function share(s, challenge) {
     try {
       const gid = lastGameId;
       const { code } = await api("/api/challenges", { method: "POST", body: { gameId: gid } });
-      link = `${location.origin}/#/play?c=${code}`;
+      link = `${location.origin}/p?c=${code}#/play?c=${code}`;
     } catch (e) { return toast(e.message); }
   }
   const text = shareText(s, link);
