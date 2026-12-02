@@ -1,4 +1,5 @@
-import { maskNames, matchName, scrubPersonal } from "./names.js";
+import { maskNames, matchDetail, scrubPersonal } from "./names.js";
+import { schoolKey } from "./schools.js";
 import { potentialPoints, roundScore, nicheMultiplier, nicheLabel, ROUNDS_PER_GAME } from "./scoring.js";
 
 export function shuffle(arr, rnd = Math.random) {
@@ -15,9 +16,54 @@ export function seeded(str) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-// Every clue a player can unlock, in order: career steps (earliest first), then field, tags, bio last.
-export function buildSteps(p) {
-  const steps = p.clues.map(c => ({ kind: "clue", order: c.order, title: maskNames(c.title, p), ...(c.org ? { org: maskNames(c.org, p, { glued: true }) } : {}), ...(c.desc ? { desc: maskNames(scrubPersonal(c.desc), p) } : {}), years: c.years }));
+// ---- clue order: most identifying first ----------------------------------------------------------------------
+// How rare is each org / title across everyone in the game? Rare = identifying ("Fusion Sports Robotics" beats "University of Michigan").
+const key = x => String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export function buildClueStats(profiles) {
+  const org = new Map(), title = new Map();
+  for (const p of profiles) {
+    const o = new Set(), t = new Set();
+    for (const c of p.clues || []) { if (c.org) o.add(key(c.org)); t.add(key(c.title)); }
+    for (const k of o) org.set(k, (org.get(k) || 0) + 1);
+    for (const k of t) title.set(k, (title.get(k) || 0) + 1);
+  }
+  return { N: profiles.length || 1, org, title };
+}
+const GENERIC_TITLE = /^(intern|student|member|volunteer|assistant|employee|tutor|teaching assistant|undergraduate|cashier|server|barista|camp counselor|crew member|team member|research assistant|general studies)\b/i;
+const LOWSKILL = /\b(server|waiter|waitress|busser|host(ess)?|cashier|barista|crew|lifeguard|dishwasher|food service|bagger|stocker|retail associate|sales associate|dining|camp counselor|babysitter|dog walker|tutor)\b/i;
+const VAGUE_ORG = /^(self[- ]?employed|freelance|confidential|stealth|independent|various|n\/?a)$/i;
+const FOUNDER = /\b(founder|co-?founder|ceo|chief executive|president|owner|director|head of|vp|vice president|principal|lead)\b/i;
+const isSchoolClue = c => /\b(b\.?s\.?|b\.?a\.?|bachelor|master|m\.?s\.?|ph\.?d|doctor|degree|diploma|high school|academy|school)\b/i.test(c.title) || /\b(universit|college|institute|school|academy)\b/i.test(c.org || "") && !/\b(intern|research|assistant|engineer|manager|founder|president|director|lead|tutor|coordinator|analyst)\b/i.test(c.title);
+
+// Indices of p.clues in reveal order. Bucket-shared clues (the school of a Local daily) and plain education go last.
+export function rankClues(p, { stats = null, bucketSchool = null, famous = false } = {}) {
+  const n = p.clues.length;
+  const idf = (m, k) => stats && k ? Math.log((stats.N + 1) / ((m.get(k) || 0) + 1)) : 0;
+  const scored = p.clues.map((c, i) => {
+    let sc = 0.65 * idf(stats?.org || new Map(), key(c.org)) + 0.35 * idf(stats?.title || new Map(), key(c.title));
+    if (!c.org || VAGUE_ORG.test(c.org.trim())) sc = idf(stats?.title || new Map(), key(c.title));
+    if (LOWSKILL.test(c.title)) sc -= 1.4;
+    const recency = n - 1 - i; // 0 = most recent
+    sc += recency === 0 ? 0.9 : recency === 1 ? 0.45 : 0;
+    if (FOUNDER.test(c.title)) sc += 0.8;
+    if (GENERIC_TITLE.test(c.title.trim())) sc -= 0.7;
+    if (c.desc) sc += 0.3;
+    const school = isSchoolClue(c);
+    if (school) sc -= 1.6;
+    if (bucketSchool && c.org && schoolKey(c.org) === bucketSchool) sc -= 10; // everyone in this bucket has it: last
+    return { i, sc };
+  });
+  scored.sort((a, b) => b.sc - a.sc || b.i - a.i);
+  const order = scored.map(x => x.i);
+  // Well-known people: don't open with the giveaway, lead with the second most telling clue.
+  if (famous && order.length >= 4) [order[0], order[1]] = [order[1], order[0]];
+  return order;
+}
+
+// Every clue a player can unlock, in the round's order, then field, tags, bio last. `order` = indices into p.clues (default: chronological).
+export function buildSteps(p, order = null) {
+  const idx = order && order.length === p.clues.length ? order : p.clues.map((_, i) => i);
+  const steps = idx.map(i => p.clues[i]).map(c => ({ kind: "clue", order: c.order, title: maskNames(c.title, p), ...(c.org ? { org: maskNames(c.org, p, { glued: true }) } : {}), ...(c.when ? { when: c.when } : {}), ...(c.desc ? { desc: maskNames(scrubPersonal(c.desc), p) } : {}), years: c.years }));
   if (p.field) steps.push({ kind: "field", value: p.field });
   if (p.tags?.length) steps.push({ kind: "tags", value: p.tags.slice(0, 8) });
   if (p.bio) steps.push({ kind: "bio", value: maskNames(p.bio, p) });
@@ -25,20 +71,24 @@ export function buildSteps(p) {
 }
 
 // Hidden state for one round. `pool` = the other active profiles, used for the 3 decoy name choices.
-export function makeRound(p, { pool = [], rnd = Math.random, degree = null, loggedIn = false, multiplier: fixedMultiplier = null, niche: fixedNiche = null } = {}) {
-  const total = buildSteps(p).length;
+export function makeRound(p, { pool = [], rnd = Math.random, degree = null, loggedIn = false, multiplier: fixedMultiplier = null, niche: fixedNiche = null, stats = null, bucketSchool = null, daily = false } = {}) {
+  // Order is frozen with the round so clues never shuffle mid-game. Dailies: well-known picks open mid-specific, niche picks open sharp and with two clues.
+  const mult = fixedMultiplier ?? nicheMultiplier(degree, loggedIn);
+  const order = rankClues(p, { stats, bucketSchool, famous: daily && mult < 1.15 });
+  const total = buildSteps(p, order).length;
+  const start = daily && mult >= 1.5 && p.clues.length >= 3 ? 2 : 1;
   const decoys = shuffle(pool.filter(o => o.id !== p.id && o.displayName !== p.displayName), rnd).slice(0, 3);
   const options = shuffle([p, ...decoys], rnd).map((o, i) => ({ id: String(i), label: o.fullName || o.displayName, correct: o.id === p.id }));
   const multiplier = fixedMultiplier ?? nicheMultiplier(degree, loggedIn);
   return {
-    profileId: p.id, total, revealed: 1, wrong: 0, options, eliminated: [],
+    profileId: p.id, total, revealed: Math.min(start, total), order, wrong: 0, options, eliminated: [],
     degree, multiplier, niche: fixedNiche ?? nicheLabel(degree, loggedIn), done: false
   };
 }
 
 // What the browser sees mid-round. Never includes the name, answer, link or unrevealed clues.
 export function publicRound(r, p, { index, total, score }) {
-  const steps = buildSteps(p).slice(0, r.revealed);
+  const steps = buildSteps(p, r.order).slice(0, r.revealed);
   return {
     index, total, steps, revealed: r.revealed, available: r.total, wrong: r.wrong,
     potential: {
@@ -52,23 +102,23 @@ export function publicRound(r, p, { index, total, score }) {
 }
 
 // Apply a guess. Returns { status: "need-initial" | "wrong" | "correct" | "failed", ... } and mutates the round.
-export function applyGuess(r, p, guess, firstCounts) {
-  let correct;
+export function applyGuess(r, p, guess, firstCounts, lastCounts = null) {
+  let correct, exact = true;
   if (guess.mode === "choice") {
     const opt = r.options.find(o => o.id === String(guess.optionId));
     if (!opt || r.eliminated.includes(opt.id)) return { status: "invalid" };
     correct = opt.correct;
     if (!correct) r.eliminated.push(opt.id);
   } else {
-    const m = matchName(guess.text, p, firstCounts);
-    if (m === "need-initial") return { status: "need-initial" };
-    correct = m === "yes";
+    const m = matchDetail(guess.text, p, firstCounts, lastCounts);
+    if (m.status === "need-initial") return { status: "need-initial" };
+    correct = m.status === "yes"; exact = m.exact;
   }
   const mode = guess.mode === "choice" ? "choice" : "typed";
   if (correct) {
     const sc = roundScore({ revealed: r.revealed, total: r.total, solved: true, mode, multiplier: r.multiplier });
     r.done = true;
-    r.result = { solved: true, mode, revealed: r.revealed, steps: r.total, wrong: r.wrong, base: sc.base, points: sc.total };
+    r.result = { solved: true, mode, revealed: r.revealed, steps: r.total, wrong: r.wrong, base: sc.base, points: sc.total, ...(mode === "typed" && !exact ? { typed: String(guess.text || "").trim().slice(0, 60) } : {}) };
     return { status: "correct" };
   }
   r.wrong += 1;

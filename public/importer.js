@@ -70,9 +70,19 @@ export function tidyDesc(text) {
   return out.slice(0, 1000);
 }
 
+// Dates as printed on the profile, with months shortened: "Jun – Aug 2024", "Jan 2023 – Present", "2021 – 2025".
+const short = d => String(d || "").replace(new RegExp(`^(${M})\\b`), m => m.slice(0, 3));
+export function fmtWhen(a, b) {
+  const s = short(a), e = b === "Present" ? "Present" : short(b);
+  if (!s) return "";
+  if (!e || e === s) return s;
+  const ms = s.match(/^([A-Z][a-z]{2}) (\d{4})$/), me = e.match(/^([A-Z][a-z]{2}) (\d{4})$/);
+  if (ms && me && ms[2] === me[2]) return `${ms[1]} – ${me[1]} ${ms[2]}`;
+  return `${s} – ${e}`;
+}
 const clip = (s, n) => String(s || "").replace(/\s+/g, " ").trim().slice(0, n);
 const finish = rows => {
-  const clean = rows.filter(r => r.title).map(r => ({ title: clip(r.title, 150), org: clip(r.org, 120), years: r.years ?? 0, desc: tidyDesc(r.desc), sort: r.sort || 0 }));
+  const clean = rows.filter(r => r.title).map(r => ({ title: clip(r.title, 150), org: clip(r.org, 120), years: r.years ?? 0, ...(r.when ? { when: clip(r.when, 40) } : {}), desc: tidyDesc(r.desc), sort: r.sort || 0 }));
   clean.sort((a, b) => a.sort - b.sort);
   return clean.slice(-6).map(({ sort, ...r }) => ({ ...r, ...(r.org ? {} : { org: undefined }), ...(r.desc ? {} : { desc: undefined }) }));
 };
@@ -116,7 +126,7 @@ export function parsePaste(text, now = new Date()) {
       if (SKILLS.test(t) || /^Skills\b/.test(t)) continue;
       if (/[.!;)]$/.test(t) || t.length >= 60 || /^[•·\-*]/.test(t)) d.push(t.replace(/^[•·\-*]\s*/, ""));
     }
-    rows.push({ title, org, years: yearsBetween(start, end, now), desc: d.join("\n"), sort: key(ym(start)) });
+    rows.push({ title, org, years: yearsBetween(start, end, now), when: fmtWhen(start, m[2] || (/ [-–] /.test(l) ? "" : start)), desc: d.join("\n"), sort: key(ym(start)) });
   });
   // Education (optional): School / Degree / dates
   let buf = [];
@@ -125,7 +135,7 @@ export function parsePaste(text, now = new Date()) {
       const b = buf.filter(x => !/(\+\d+ skills?|^Grade:|^Activities|^Skills)/.test(x) && x.length < 120);
       const school = b.length >= 2 ? b[b.length - 2] : b[b.length - 1] || "", degree = b.length >= 2 ? b[b.length - 1] : "";
       const m = l.match(DATE);
-      if (school) rows.push({ title: degree || school, org: degree ? school : "", years: yearsBetween(m[1], m[2] || m[1], now), desc: "", sort: key(ym(m[1])) });
+      if (school) rows.push({ title: degree || school, org: degree ? school : "", years: yearsBetween(m[1], m[2] || m[1], now), when: fmtWhen(m[1], m[2] || m[1]), desc: "", sort: key(ym(m[1])) });
       buf = [];
     } else buf.push(l);
   }
@@ -164,12 +174,12 @@ export function parsePdfLines(lines, now = new Date()) {
     let desc = exp.slice(m.i + 1, Math.max(m.i + 1, stop));
     if (desc.length && (/,/.test(desc[0]) && desc[0].length < 70 && !/[.!?]$/.test(desc[0]) || /^(Remote|Hybrid|On-site)/.test(desc[0]) || LOC.test(desc[0]) && desc[0].length < 90)) desc = desc.slice(1); // location line
     desc = desc.filter(x => !SKILLS.test(x));
-    return { title: m.title, org: m.org, years: yearsBetween(d0[1], d0[2], now), desc: desc.join(" ").replace(/\s{2,}/g, " "), sort: key(ym(d0[1])) };
+    return { title: m.title, org: m.org, years: yearsBetween(d0[1], d0[2], now), when: fmtWhen(d0[1], d0[2]), desc: desc.join(" ").replace(/\s{2,}/g, " "), sort: key(ym(d0[1])) };
   });
   for (let i = 0; i + 1 < edu.length; i++) {
     const m = edu[i + 1].match(/^(.*?)\s*·\s*\((\d{4})\s*[-–]\s*(\d{4}|Present)\)$/) || edu[i + 1].match(/^(.*?)\s*\((\d{4})\s*[-–]\s*(\d{4}|Present)\)$/);
     if (m && !/\(\d{4}/.test(edu[i])) {
-      rows.push({ title: m[1] || edu[i], org: m[1] ? edu[i] : "", years: yearsBetween(m[2], m[3], now), desc: "", sort: key(ym(m[2])) });
+      rows.push({ title: m[1] || edu[i], org: m[1] ? edu[i] : "", years: yearsBetween(m[2], m[3], now), when: fmtWhen(m[2], m[3]), desc: "", sort: key(ym(m[2])) });
       i++;
     }
   }
