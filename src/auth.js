@@ -2,6 +2,7 @@
 // Off until LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET exist as Pages secrets.
 // LinkedIn shares no connections or engagement data with this scope set, and none is requested.
 import { randomToken, sha256, rowToProfile, json, err, readJson, rateLimit, clientKey, degreesForPlayer, detroitDay } from "./worker.js";
+import { advance, alive, weekDots } from "../public/streak.js";
 import { validateProfileInput } from "./lib/profile.js";
 import { findLinkMatch, sameName } from "./lib/automatch.js";
 import { scraperEnabled, parseProfileUrl, lookupProfile, scraperBudget, COST_PER_PROFILE_USD } from "./lib/scraper.js";
@@ -153,7 +154,9 @@ export async function authMe(request, env) {
   return json({ account: {
     name: a.name, firstName: a.name.split(/\s+/)[0], picture: a.picture, profileStatus: p?.status || null,
     inJoinedDeck: p?.status === "active", claimed: !!a.claimed_profile_id, inviteCode: p?.invite_code || null, suggestedDisplayName: p?.display_name || "",
-    streak: a.last_daily === day || a.last_daily === prevDay(day) ? a.streak : 0, bestStreak: a.best_streak, playedToday: a.last_daily === day
+    streak: alive(a, day) ? a.streak : 0, bestStreak: a.best_streak, playedToday: a.last_daily === day,
+    freezes: a.freezes || 0, week: weekDots(day, a.played_days, a.frozen_days, a.last_daily, a.streak),
+    invited: await invitedTally(env, a.profile_id)
   } });
 }
 
@@ -301,6 +304,14 @@ export async function authLookup(request, env) {
   return json({ rows: res.rows, linkedinUrl: u.url });
 }
 
+// Who joined through my link: a count and initials only (never full names).
+async function invitedTally(env, profileId) {
+  if (!profileId) return { count: 0, initials: [] };
+  const rows = (await env.DB.prepare("SELECT display_name FROM profiles WHERE invited_by = ? AND status != 'removed' ORDER BY created_at ASC, id ASC").bind(profileId).all()).results || [];
+  const initials = rows.slice(0, 5).map(r => String(r.display_name || "").split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).slice(0, 2).join(".")).filter(Boolean).map(x => x + ".");
+  return { count: rows.length, initials };
+}
+
 export function prevDay(day) {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
@@ -311,11 +322,9 @@ export async function recordDaily(env, playerId, day) {
   if (!playerId) return null;
   const a = await env.DB.prepare("SELECT * FROM accounts WHERE profile_id = ?").bind(playerId).first();
   if (!a) return null;
-  if (a.last_daily === day) return { streak: a.streak, best: a.best_streak };
-  const streak = a.last_daily === prevDay(day) ? a.streak + 1 : 1;
-  const best = Math.max(a.best_streak, streak);
-  await env.DB.prepare("UPDATE accounts SET streak = ?, best_streak = ?, last_daily = ? WHERE id = ?").bind(streak, best, day, a.id).run();
-  return { streak, best };
+  const n = advance(a, day);
+  if (n.changed) await env.DB.prepare("UPDATE accounts SET streak = ?, best_streak = ?, last_daily = ?, freezes = ?, played_days = ?, frozen_days = ? WHERE id = ?").bind(n.streak, n.best, day, n.freezes, n.played, n.frozen, a.id).run();
+  return { streak: n.streak, best: n.best, freezes: n.freezes, usedFreeze: n.usedFreeze, earned: n.earned, week: weekDots(day, n.played, n.frozen, day, n.streak) };
 }
 
 export async function deleteAccountFor(env, profileId) {

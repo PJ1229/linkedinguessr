@@ -17,4 +17,5 @@ run("migrations/0005_funnel.sql");
 run("migrations/0006_clubs.sql");
 run("migrations/0007_claim.sql");
 run("migrations/0008_scraper_usage.sql");
+run("migrations/0009_streak_freeze.sql");
 run(".wrangler/dev-fixtures.sql");

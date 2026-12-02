@@ -9,6 +9,7 @@ test("rank line only ever states real numbers", () => {
   assert.equal(rankLine({ players: 4, rank: 2 }), "#2 of 4 players so far");   // too few for a percentage
   assert.equal(rankLine({ players: 4 }), "4 players so far");
   assert.equal(rankLine({ players: 50, rank: 6 }), "Top 12% of today's players");
+  assert.equal(rankLine({ players: 50, rank: 40 }), "#40 of 50 players today");   // bottom half: plain rank, no "Top 80%"
   assert.equal(rankLine({ players: 1000, rank: 1 }), "Top 1% of today's players");   // never "Top 0%"
 });
 

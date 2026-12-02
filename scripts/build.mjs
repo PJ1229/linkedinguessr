@@ -15,7 +15,7 @@ await build({
   outfile: join(dist, "_worker.js"), minify: false, legalComments: "none"
 });
 // Smaller first load: minify the client files in place (dist only; public/ stays readable).
-for (const [f, loader] of [["app.js", "js"], ["importer.js", "js"], ["growth.js", "js"], ["styles.css", "css"]]) {
+for (const [f, loader] of [["app.js", "js"], ["importer.js", "js"], ["growth.js", "js"], ["streak.js", "js"], ["styles.css", "css"]]) {
   const out = await transform(readFileSync(join(dist, f), "utf8"), { loader, minify: true, target: "es2022", legalComments: "none" });
   writeFileSync(join(dist, f), out.code);
 }
