@@ -100,6 +100,8 @@ async function home() {
   let daily = null;
   try { daily = await api("/api/daily"); } catch { /* optional */ }
   const ready = account?.profileStatus === "active";
+  // Already finished today's Daily on this device: the button opens your results (LinkedIn Games' "Results" vs "Solve") instead of replaying the same five people.
+  const done = !!dailyDoneId(config.day) && st.today != null;
   const invited = store.invite && !account ? `<p class="invitebar">🎉 A friend invited you. Play, then <a href="${esc(loginUrl())}">sign in with LinkedIn</a> to join their circle.</p>` : "";
   const sub = ready ? "People from your own career: where you've worked, studied and who you know."
     : account ? "Add your profile once and we'll pick people from your own career." : "Sign in with LinkedIn and we'll pick people from your own career.";
@@ -108,7 +110,8 @@ async function home() {
     <h1>Who is <span>this</span>?</h1>
     <p>Read a career one clue at a time and name the person. Fewer clues, more points.</p>
     ${n ? `<div class="row stack"><a class="btn yellow big" id="foryou" href="#/play?mode=foryou">Play For You</a><span class="cta-sub">${esc(sub)}</span>
-      <a class="btn ghost" id="daily" href="#/play?mode=daily">Today's Daily #${config.dailyNumber}${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a></div>
+      ${done ? `<a class="btn ghost done" id="daily" href="#/results" aria-label="Today's Daily #${config.dailyNumber} done, ${fmt(st.today ?? 0)} points. See results"><span class="chk" aria-hidden="true">✓</span> Daily #${config.dailyNumber} · ${fmt(st.today ?? 0)} pts <span class="pill">Results</span></a>`
+        : `<a class="btn ghost" id="daily" href="#/play?mode=daily">Today's Daily #${config.dailyNumber}${st.today != null ? ` · ${fmt(st.today)} pts` : ""}</a>`}</div>
     <p class="streak">${st.streak ? `🔥 ${st.streak}-day streak${st.today != null ? " · come back tomorrow to keep it" : " · play today's daily to keep it"}${account?.freezes ? " · ❄️ freeze ready" : ""}` : ""}</p>
     <p class="proof"><b>${esc(socialProof(daily?.playedToday ?? 0))}</b> · new daily in <span id="cdh">${untilNextDaily()}</span></p>`
       : `<div class="empty"><b>The deck is being set up.</b><br>Add your profile and you'll be in the first games.</div>`}
@@ -119,7 +122,7 @@ async function home() {
     <p class="foot">${n ? `${fmt(n)} people in the deck · ` : ""}${store.token ? `<a href="#/me">Your profile</a>` : `<a href="#/join">Add your profile</a>`} · <a href="#/privacy">Privacy</a> · Not affiliated with LinkedIn.</p>
   </main>`);
   document.getElementById("foryou")?.addEventListener("click", () => { store.game = null; });
-  document.getElementById("daily")?.addEventListener("click", () => { store.game = null; });
+  document.getElementById("daily")?.addEventListener("click", () => { if (!done) store.game = null; });
   const tick = () => { const el = document.getElementById("cdh"); if (!el) return; el.textContent = untilNextDaily(); setTimeout(tick, 1000); };
   tick();
 }
@@ -357,6 +360,16 @@ function countUp(el, to, ms = 1100) {
   requestAnimationFrame(step);
 }
 
+// Today's finished global Daily on this device (game id only; the summary is re-read from the server, which is idempotent for finished games).
+const dailyDoneId = day => { try { const d = JSON.parse(localStorage.getItem("lg_daily_game") || "null"); return d && d.day === day ? d.id : null; } catch { return null; } };
+async function dailyResults() {
+  const id = dailyDoneId(config.day);
+  const v = id ? await api(`/api/games/${encodeURIComponent(id)}`).catch(() => null) : null;
+  if (!v?.finished || !v.summary?.daily) { location.hash = "#/play?mode=daily"; return; }
+  view = v; lastGameId = v.gameId;
+  renderSummary({ ...v.summary, __counted: true, __reopened: true });
+}
+
 // One row per round: a 🟨 for each clue before the one that cracked it, then 🟩 (typed), 🟦 (picked) or 🟥 (stumped). Never a name.
 const rowGlyphs = r => {
   const used = Math.max(1, r.revealed);
@@ -369,6 +382,7 @@ function renderSummary(s) {
   store.game = null;
   const pct = s.max ? s.score / s.max : 0;
   let streakLine = "", streakN = 0, weekHtml = "";
+  try { if (s.daily && s.daily.kind !== "local" && !s.daily.club && lastGameId) localStorage.setItem("lg_daily_game", JSON.stringify({ day: s.daily.day, id: lastGameId })); } catch { /* private mode */ }
   try { if (!s.__counted) { localStorage.setItem("lg_games", String(Number(localStorage.getItem("lg_games") || 0) + 1)); s.__counted = true; } } catch { /* private mode */ }
   if (s.daily) {
     const st = streakStore.record(s.daily.day, s.score, s.daily.kind !== "local");
@@ -379,6 +393,7 @@ function renderSummary(s) {
     weekHtml = weekDotsHtml(sr?.week || weekDots(s.daily.day, st.days.join(","), "", s.daily.day, st.streak), streakN, sr, !!account);
   }
   const extra = [
+    s.__reopened ? "Done for today. See you tomorrow!" : "",
     s.daily ? [s.daily.kind === "local" ? `Local daily · ${s.daily.label}` : "", rankLine(s.daily)].filter(Boolean).join(" · ") : "",
     streakLine,
     s.daily && beatTarget && String(s.daily.number) === String(beatTarget.d || s.daily.number) ? (s.score > beatTarget.score ? `You beat your friend’s ${fmt(beatTarget.score)}!` : s.score === beatTarget.score ? `Tied your friend’s ${fmt(beatTarget.score)}` : `Your friend scored ${fmt(beatTarget.score)}. Play again tomorrow to catch up.`) : "",
@@ -869,6 +884,7 @@ async function route() {
   if (path.split("/").filter(Boolean)[0] !== "play") await boot();
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "play") return play(params);
+  if (parts[0] === "results") return dailyResults();
   if (parts[0] === "club") return clubPage(parts[1] || "");
   if (parts[0] === "join") return join(params);
   if (parts[0] === "me") return me(parts[1]);
